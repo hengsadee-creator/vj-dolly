@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { list, put } from "@vercel/blob";
+import { Pool } from "pg";
 
 function getEncryptionKey(): Buffer {
   const secret =
@@ -54,8 +54,53 @@ function decryptJson<T>(raw: string): T | null {
   }
 }
 
-function hasBlobStorage(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
+function getPostgresConnectionString(): string {
+  const raw =
+    process.env.POSTGRES_URL?.trim() ||
+    process.env.POSTGRES_PRISMA_URL?.trim() ||
+    process.env.POSTGRES_URL_NON_POOLING?.trim() ||
+    "";
+  if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    u.searchParams.delete("sslmode");
+    u.searchParams.delete("supa");
+    return u.toString();
+  } catch {
+    return raw;
+  }
+}
+
+declare global {
+  var __vjDollyPgPool: Pool | undefined;
+  var __vjDollyTableReady: boolean | undefined;
+}
+
+function getPgPool(): Pool | null {
+  const connStr = getPostgresConnectionString();
+  if (!connStr) return null;
+  if (!globalThis.__vjDollyPgPool) {
+    globalThis.__vjDollyPgPool = new Pool({
+      connectionString: connStr,
+      ssl: { rejectUnauthorized: false },
+      max: 4,
+      idleTimeoutMillis: 15_000,
+      connectionTimeoutMillis: 8_000,
+    });
+  }
+  return globalThis.__vjDollyPgPool;
+}
+
+async function ensureTable(pool: Pool): Promise<void> {
+  if (globalThis.__vjDollyTableReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS vj_dolly_cloud_docs (
+      doc_key TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  globalThis.__vjDollyTableReady = true;
 }
 
 function getLocalFilePath(docKey: string): string {
@@ -64,31 +109,28 @@ function getLocalFilePath(docKey: string): string {
 }
 
 /**
- * Reads an AES-256-GCM encrypted JSON document from Vercel Blob Storage
- * (shared globally across all Vercel Serverless containers) with /tmp local fallback.
+ * Reads an AES-256-GCM encrypted JSON document from Supabase PostgreSQL
+ * (shared globally across all Vercel Serverless functions with unlimited reads/writes)
+ * with /tmp local fallback for offline development.
  */
 export async function readCloudDoc<T>(
   docKey: string,
   fallback: T
 ): Promise<T> {
-  const blobPath = `vjdolly-db/${docKey}.enc`;
-
-  if (hasBlobStorage()) {
+  const pool = getPgPool();
+  if (pool) {
     try {
-      const { blobs } = await list({ prefix: blobPath, limit: 5 });
-      const exact = blobs.find((b) => b.pathname === blobPath);
-      if (!exact?.url) return fallback;
-
-      // Append cache-busting query param to bypass edge CDN caching for instant read-after-write
-      const res = await fetch(`${exact.url}?t=${Date.now()}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return fallback;
-      const raw = await res.text();
+      await ensureTable(pool);
+      const res = await pool.query<{ payload: string }>(
+        "SELECT payload FROM vj_dolly_cloud_docs WHERE doc_key = $1",
+        [docKey]
+      );
+      const raw = res.rows[0]?.payload;
+      if (!raw) return fallback;
       const decoded = decryptJson<T>(raw);
       return decoded ?? fallback;
     } catch (err) {
-      console.warn(`[cloud-db] Blob read failed for ${docKey}:`, err);
+      console.warn(`[cloud-db] Postgres read failed for ${docKey}:`, err);
       return fallback;
     }
   }
@@ -103,21 +145,21 @@ export async function readCloudDoc<T>(
 }
 
 /**
- * Writes an AES-256-GCM encrypted JSON document to Vercel Blob Storage
- * with overwrite enabled and zero CDN cache delay.
+ * Writes an AES-256-GCM encrypted JSON document atomically into Supabase PostgreSQL.
  */
 export async function writeCloudDoc<T>(docKey: string, data: T): Promise<void> {
   const payload = encryptJson(data);
-  const blobPath = `vjdolly-db/${docKey}.enc`;
+  const pool = getPgPool();
 
-  if (hasBlobStorage()) {
-    await put(blobPath, payload, {
-      access: "public",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      cacheControlMaxAge: 0,
-      contentType: "application/json",
-    });
+  if (pool) {
+    await ensureTable(pool);
+    await pool.query(
+      `INSERT INTO vj_dolly_cloud_docs (doc_key, payload, updated_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (doc_key)
+       DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+      [docKey, payload]
+    );
     return;
   }
 
