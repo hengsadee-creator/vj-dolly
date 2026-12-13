@@ -1,4 +1,4 @@
-const CACHE_NAME = "vj-dolly-pwa-v1";
+const CACHE_NAME = "vj-dolly-pwa-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -31,7 +31,6 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Network-first strategy for fresh content with offline fallback for installed PWA
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -52,12 +51,13 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Handle Web Push payloads when a push server is connected
+// Background Web Push -> wakes phone with 1-tap "Join LIVE Now" action straight to TikTok LIVE
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "VJ Dolly LIVE Now! 💕",
-    body: "Dolly (@naomimouymumu) or @TOP-1919 is live on TikTok — tap to join!",
+    title: "🔴 VJ Dolly LIVE Now! 💕",
+    body: "Dolly (@naomimouymumu) is LIVE on TikTok — tap to jump straight in!",
     url: "https://www.tiktok.com/@naomimouymumu/live",
+    tag: "vj-dolly-live-alert",
   };
   try {
     if (event.data) {
@@ -75,15 +75,22 @@ self.addEventListener("push", (event) => {
       body: payload.body,
       icon: `${scopeUrl}icons/icon-192.png`,
       badge: `${scopeUrl}icons/icon-badge-96.png`,
-      vibrate: [180, 90, 180],
-      tag: "vj-dolly-live-alert",
+      vibrate: [220, 100, 220, 100, 260],
+      tag: payload.tag || "vj-dolly-live-alert",
       renotify: true,
+      requireInteraction: true,
+      actions: [
+        {
+          action: "join_live",
+          title: "🔴 Join LIVE Now",
+        },
+      ],
       data: { url: payload.url },
     })
   );
 });
 
-// Clicking any notification opens TikTok LIVE room directly (or focuses app)
+// 1-Tap Notification Click -> opens TikTok LIVE room directly without intermediate hops
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl =

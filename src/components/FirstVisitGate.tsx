@@ -12,11 +12,9 @@ import {
   CheckCircle2,
   Download,
   Globe,
-  LogOut,
   Mail,
   Settings2,
   Sparkles,
-  UserCheck,
   X,
 } from "lucide-react";
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
@@ -33,7 +31,7 @@ import {
   type BeforeInstallPromptEvent,
   type DevicePlatform,
 } from "@/lib/pwa";
-import { GoogleSignInButton } from "./GoogleSignInButton";
+import { SocialAuthPanel } from "./SocialAuthPanel";
 
 interface FirstVisitGateProps {
   externalOpen?: boolean;
@@ -67,7 +65,6 @@ export function FirstVisitGate({
     isHydrated: authHydrated,
     onboardingCompleted,
     continueAsGuest,
-    signOut,
     markOnboardingComplete,
   } = useAuth();
 
@@ -326,7 +323,7 @@ export function FirstVisitGate({
               </div>
             )}
 
-            {/* STEP 2: GMAIL LOGIN OR CONTINUE WITHOUT GMAIL (GUEST) */}
+            {/* STEP 2: GOOGLE / WHATSAPP / WECHAT OR GUEST */}
             {step === 2 && (
               <div className="mt-5">
                 <div className="text-center">
@@ -341,57 +338,11 @@ export function FirstVisitGate({
                   </p>
                 </div>
 
-                <div className="mt-5 space-y-3">
-                  {user?.mode === "google" ? (
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/12 p-4">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ff4d94]/25 text-sm font-bold text-[#ffd6e9]">
-                          {user.name.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-emerald-300">
-                            {previewOnboarding.gmailSignedInAs}
-                          </p>
-                          <p className="truncate text-sm font-bold text-[#fff5f9]">
-                            {user.name}
-                          </p>
-                          <p className="truncate text-[11px] text-[#c7b3be]">
-                            {user.email}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={signOut}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#ffb6d9]/22 px-3 py-1.5 text-[11px] text-[#e5d2dc] hover:border-[#ff4d94]"
-                      >
-                        <LogOut className="h-3 w-3" />
-                        <span>{previewOnboarding.signOutBtn}</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Genuine Google Identity Services Login */}
-                      <GoogleSignInButton onSuccess={() => setStep(3)} />
-
-                      {/* Instant 1-Tap Guest Mode ("Continue without Gmail") */}
-                      <button
-                        id="gate-continue-guest-btn"
-                        type="button"
-                        onClick={() => {
-                          continueAsGuest();
-                          setStep(3);
-                        }}
-                        className="flex w-full items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/26 bg-[#17121f]/90 px-5 py-3.5 text-sm font-semibold text-[#fff5f9] transition-all hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/14"
-                      >
-                        <UserCheck className="h-4 w-4 text-[#ffb6d9]" />
-                        <span>{previewOnboarding.guestContinueBtn}</span>
-                      </button>
-                      <p className="text-center text-[11px] text-[#9b8693]">
-                        {previewOnboarding.guestHint}
-                      </p>
-                    </>
-                  )}
+                <div className="mt-4 max-h-[46vh] overflow-y-auto pr-1">
+                  <SocialAuthPanel
+                    activeLang={selectedLang}
+                    onCompleteAuth={() => setStep(3)}
+                  />
                 </div>
 
                 <div className="mt-5 flex items-center justify-between gap-3">

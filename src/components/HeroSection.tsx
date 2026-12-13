@@ -147,29 +147,36 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             {dict.hero.bio}
           </p>
 
-          {/* Primary & Secondary Magnetic CTAs */}
-          <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+          {/* Primary & Secondary Magnetic 1-Tap LIVE CTAs */}
+          <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <a
               id="hero-primary-live-cta"
               href={liveCtaHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-3.5 text-sm font-semibold tracking-wide"
+              className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-bold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.75)]"
             >
-              <Radio className="h-4 w-4" />
+              <Radio className="h-4.5 w-4.5" />
               <span>
-                {isRoomLive
-                  ? dict.hero.joinRoomLiveCta
-                  : isLive
-                    ? dict.hero.joinLiveCta
-                    : dict.hero.joinLiveCta}
+                {isRoomLive ? dict.hero.joinRoomLiveCta : dict.hero.joinLiveCta}
               </span>
-              <ExternalLink className="h-3.5 w-3.5 opacity-85" />
+              <ExternalLink className="h-3.5 w-3.5 opacity-90" />
+            </a>
+
+            <a
+              id="hero-room-live-cta"
+              href={`https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ff4d94]/35 bg-[#ff4d94]/12 px-5 py-3.5 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94] hover:bg-[#ff4d94]/22 hover:text-white"
+            >
+              <span>{dict.hero.joinRoomLiveCta}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-[#ffb6d9]" />
             </a>
 
             <Link
               href="/moments"
-              className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/22 bg-[#16121c]/75 px-6 py-3.5 text-sm font-medium text-[#f5e3ed] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
+              className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/20 bg-[#16121c]/75 px-5 py-3.5 text-sm font-medium text-[#f5e3ed] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
             >
               <span>{dict.hero.exploreMoments}</span>
               <ArrowDownRight className="h-4 w-4 text-[#ffb6d9]" />

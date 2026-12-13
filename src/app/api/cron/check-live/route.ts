@@ -5,10 +5,12 @@ import {
 } from "@/lib/push-store";
 import { getLiveStatus } from "@/lib/tiktok-live";
 import { broadcastLiveNotification } from "@/lib/web-push";
+import { broadcastWeChatLiveAlert } from "@/lib/wechat";
+import { broadcastWhatsAppLiveAlert } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-const COOLDOWN_MS = 30 * 60 * 1000; // Prevent duplicate push spam within 30 minutes per channel
+const COOLDOWN_MS = 30 * 60 * 1000; // Prevent duplicate broadcast spam within 30 minutes per channel
 
 export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET?.trim();
@@ -29,23 +31,33 @@ export async function GET(req: NextRequest) {
 
   const nextState = { ...prevState };
 
-  // Broadcast to every subscribed phone when VJ Dolly transitions offline -> LIVE
+  // Broadcast across ALL 3 channels (Web Push + WhatsApp + WeChat) when VJ Dolly goes LIVE
   if (
     live.dolly.isLive &&
     !prevState.dollyWasLive &&
     now - prevState.lastDollyNotifiedAt > COOLDOWN_MS
   ) {
-    dollyBroadcast = await broadcastLiveNotification("dolly");
+    const [webPush, whatsapp, wechat] = await Promise.all([
+      broadcastLiveNotification("dolly"),
+      broadcastWhatsAppLiveAlert("dolly"),
+      broadcastWeChatLiveAlert("dolly"),
+    ]);
+    dollyBroadcast = { webPush, whatsapp, wechat };
     nextState.lastDollyNotifiedAt = now;
   }
 
-  // Broadcast to every subscribed phone when Room TOP-1919 transitions offline -> LIVE
+  // Broadcast across ALL 3 channels when Room TOP-1919 goes LIVE
   if (
     live.room.isLive &&
     !prevState.roomWasLive &&
     now - prevState.lastRoomNotifiedAt > COOLDOWN_MS
   ) {
-    roomBroadcast = await broadcastLiveNotification("room");
+    const [webPush, whatsapp, wechat] = await Promise.all([
+      broadcastLiveNotification("room"),
+      broadcastWhatsAppLiveAlert("room"),
+      broadcastWeChatLiveAlert("room"),
+    ]);
+    roomBroadcast = { webPush, whatsapp, wechat };
     nextState.lastRoomNotifiedAt = now;
   }
 

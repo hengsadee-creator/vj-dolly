@@ -4,17 +4,31 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
 } from "react";
 
+export type AuthProviderMode = "google" | "whatsapp" | "wechat" | "guest";
+
 export interface FanUserProfile {
-  mode: "google" | "guest";
+  mode: AuthProviderMode;
   name: string;
   email?: string;
+  phone?: string;
+  wechatOpenId?: string;
   picture?: string;
   sub?: string;
   signedInAt: string;
+}
+
+export interface ProviderAvailability {
+  google: boolean;
+  whatsapp: boolean;
+  wechat: boolean;
+  webPush: boolean;
+  backendReachable: boolean;
 }
 
 const AUTH_STORAGE_KEY = "vj_dolly_fan_auth_v1";
@@ -26,6 +40,7 @@ function subscribeAuth(callback: () => void) {
   window.addEventListener(AUTH_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
+    window.removeEventListener("AUTH_EVENT", callback);
     window.removeEventListener(AUTH_EVENT, callback);
   };
 }
@@ -76,7 +91,9 @@ interface AuthContextValue {
   isHydrated: boolean;
   onboardingCompleted: boolean;
   hasGoogleClientId: boolean;
+  providers: ProviderAvailability;
   signInWithGoogleCredential: (credentialJwt: string) => Promise<boolean>;
+  setAuthenticatedUser: (profile: FanUserProfile) => void;
   continueAsGuest: () => void;
   signOut: () => void;
   markOnboardingComplete: () => void;
@@ -103,14 +120,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => true
   );
 
-  const user = useMemo<FanUserProfile | null>(() => {
-    if (!authRaw) return null;
-    try {
-      return JSON.parse(authRaw) as FanUserProfile;
-    } catch {
-      return null;
-    }
-  }, [authRaw]);
+  const [providers, setProviders] = useState<ProviderAvailability>({
+    google: Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim()),
+    whatsapp: false,
+    wechat: false,
+    webPush: Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim()),
+    backendReachable: false,
+  });
 
   const persistUser = useCallback((next: FanUserProfile | null) => {
     try {
@@ -129,17 +145,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       window.localStorage.setItem(ONBOARDING_DONE_KEY, "1");
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors
     }
     window.dispatchEvent(new Event(AUTH_EVENT));
   }, []);
+
+  // Sync live provider status + server session cookie (for WeChat OAuth / WhatsApp OTP login)
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    if (isStaticExport && !apiBase) return;
+
+    let active = true;
+    const syncServerAuth = async () => {
+      try {
+        const [provRes, meRes] = await Promise.all([
+          fetch(`${apiBase}/api/auth/providers`, { cache: "no-store" }),
+          fetch(`${apiBase}/api/auth/me`, { cache: "no-store" }),
+        ]);
+
+        if (active && provRes.ok) {
+          const prov = (await provRes.json()) as {
+            google?: boolean;
+            whatsapp?: boolean;
+            wechat?: boolean;
+            webPush?: boolean;
+          };
+          setProviders({
+            google: Boolean(prov.google),
+            whatsapp: Boolean(prov.whatsapp),
+            wechat: Boolean(prov.wechat),
+            webPush: Boolean(prov.webPush),
+            backendReachable: true,
+          });
+        }
+
+        if (active && meRes.ok) {
+          const meData = (await meRes.json()) as {
+            user?: FanUserProfile | null;
+          };
+          if (meData.user && meData.user.mode !== "guest") {
+            persistUser(meData.user);
+            markOnboardingComplete();
+          }
+        }
+      } catch {
+        // Static or offline environment
+      }
+    };
+
+    void syncServerAuth();
+    return () => {
+      active = false;
+    };
+  }, [markOnboardingComplete, persistUser]);
+
+  const user = useMemo<FanUserProfile | null>(() => {
+    if (!authRaw) return null;
+    try {
+      return JSON.parse(authRaw) as FanUserProfile;
+    } catch {
+      return null;
+    }
+  }, [authRaw]);
 
   const signInWithGoogleCredential = useCallback(
     async (credentialJwt: string): Promise<boolean> => {
       const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
       const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 
-      // Verify server-side when backend API is available
       if (!isStaticExport || apiBase) {
         try {
           const res = await fetch(`${apiBase}/api/auth/google`, {
@@ -169,11 +243,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } catch {
-          // Fall through to client JWT decode for static host
+          // Fall through to static JWT decode
         }
       }
 
-      // Decode verified Google Identity Services ID token payload on static host
       const payload = decodeJwtPayload(credentialJwt);
       if (payload && typeof payload.email === "string") {
         persistUser({
@@ -206,6 +279,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(() => {
     persistUser(null);
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    if (!isStaticExport || apiBase) {
+      void fetch(`${apiBase}/api/auth/me`, { method: "DELETE" }).catch(() => {});
+    }
   }, [persistUser]);
 
   const hasGoogleClientId = Boolean(
@@ -218,7 +296,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isHydrated,
       onboardingCompleted,
       hasGoogleClientId,
+      providers,
       signInWithGoogleCredential,
+      setAuthenticatedUser: persistUser,
       continueAsGuest,
       signOut,
       markOnboardingComplete,
@@ -228,7 +308,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isHydrated,
       onboardingCompleted,
       hasGoogleClientId,
+      providers,
       signInWithGoogleCredential,
+      persistUser,
       continueAsGuest,
       signOut,
       markOnboardingComplete,

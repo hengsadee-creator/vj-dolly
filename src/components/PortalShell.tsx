@@ -253,7 +253,47 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           onOpenSettings={openSettings}
         />
 
-        {/* Floating Real-Time LIVE Notification Toast */}
+        {/* Sticky Glowing 1-Tap LIVE Takeover Bar (visible on every page when Dolly or TOP-1919 is LIVE) */}
+        <AnimatePresence>
+          {liveStatus.isLive && (
+            <motion.div
+              id="global-live-takeover-bar"
+              initial={{ opacity: 0, y: -16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              className="fixed inset-x-3 top-18 z-30 flex justify-center sm:top-21 sm:px-6"
+            >
+              <a
+                href={
+                  liveStatus.activeChannel === "room"
+                    ? liveStatus.room.liveUrl
+                    : liveStatus.dolly.liveUrl
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-dolly-primary flex w-full max-w-3xl items-center justify-between gap-3 rounded-full px-4 py-2.5 text-xs font-bold shadow-[0_14px_38px_-8px_rgba(255,46,136,0.85)] sm:px-5 sm:text-sm"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" />
+                  </span>
+                  <span className="truncate">
+                    {liveStatus.activeChannel === "room"
+                      ? dict.hero.liveNowRoomBadge
+                      : dict.hero.liveNowBadge}
+                  </span>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/20 px-3 py-1 text-[11px] font-extrabold tracking-wide text-white">
+                  <span>{dict.pwa.openLiveNow}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </span>
+              </a>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Floating Real-Time LIVE Notification Toast (Click anywhere on toast -> straight to TikTok LIVE!) */}
         <AnimatePresence>
           {liveToast && (
             <motion.div
@@ -263,29 +303,29 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               exit={{ opacity: 0, y: -18, scale: 0.96 }}
               className="fixed inset-x-3 top-20 z-50 mx-auto max-w-md sm:inset-x-auto sm:right-6 sm:top-24"
             >
-              <div className="glass-dolly flex items-start gap-3.5 rounded-[24px] border-[#ff4d94]/60 p-4 shadow-[0_24px_60px_-14px_rgba(255,46,136,0.55)]">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#ff2e88] text-white">
-                  <Radio className="h-5 w-5 animate-pulse" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#fff5f9]">
-                    {liveToast.title}
-                  </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-[#dfc8d4]">
-                    {liveToast.body}
-                  </p>
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <a
-                      href={liveToast.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn-dolly-primary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
-                    >
+              <div className="glass-dolly relative flex items-start gap-3.5 rounded-[24px] border-[#ff4d94]/70 p-4 shadow-[0_24px_60px_-14px_rgba(255,46,136,0.68)]">
+                <a
+                  href={liveToast.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-w-0 flex-1 items-start gap-3.5"
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ff2e88] text-white shadow-[0_0_24px_rgba(255,46,136,0.8)]">
+                    <Radio className="h-5 w-5 animate-pulse" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[#fff5f9]">
+                      {liveToast.title}
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-[#dfc8d4]">
+                      {liveToast.body}
+                    </p>
+                    <span className="btn-dolly-primary mt-2.5 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold">
                       <span>{dict.pwa.openLiveNow}</span>
                       <ExternalLink className="h-3 w-3" />
-                    </a>
+                    </span>
                   </div>
-                </div>
+                </a>
                 <button
                   type="button"
                   aria-label="Dismiss notification"
@@ -296,6 +336,33 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Floating Quick-Jump LIVE Pill (Bottom-Right when LIVE is active) */}
+        <AnimatePresence>
+          {liveStatus.isLive && (
+            <motion.a
+              id="floating-quick-live-pill"
+              href={
+                liveStatus.activeChannel === "room"
+                  ? liveStatus.room.liveUrl
+                  : liveStatus.dolly.liveUrl
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              initial={{ opacity: 0, scale: 0.85, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.85, y: 16 }}
+              className="btn-dolly-primary fixed right-4 bottom-22 z-40 inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-extrabold shadow-[0_14px_38px_-6px_rgba(255,46,136,0.9)] md:right-6 md:bottom-6"
+            >
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" />
+              </span>
+              <span>{dict.pwa.openLiveNow}</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </motion.a>
           )}
         </AnimatePresence>
 

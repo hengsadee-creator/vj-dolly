@@ -123,10 +123,10 @@ export function FloatingHeader({
           <button
             id="header-settings-btn"
             type="button"
-            onClick={() => onOpenSettings(3)}
+            onClick={() => onOpenSettings(2)}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/16 px-2.5 py-1.5 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
           >
-            {user?.mode === "google" ? (
+            {user && user.mode !== "guest" ? (
               <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#ff4d94] text-[9px] font-bold text-white">
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
@@ -134,7 +134,7 @@ export function FloatingHeader({
               <Settings2 className="h-3.5 w-3.5" />
             )}
             <span className="max-w-[78px] truncate">
-              {user?.mode === "google"
+              {user && user.mode !== "guest"
                 ? user.name.split(" ")[0]
                 : dict.nav.settings}
             </span>
