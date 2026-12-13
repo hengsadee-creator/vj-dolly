@@ -6,6 +6,9 @@ export interface GalleryMoment {
   id: string;
   src: string;
   alt: string;
+  mediaType: "image" | "video";
+  mimeType?: string;
+  embedUrl?: string;
   caption?: string;
   captionKey?: keyof Dictionary["gallery"]["captions"];
   width: number;
@@ -29,14 +32,21 @@ interface DriveApiFile {
   mimeType: string;
   createdTime?: string;
   modifiedTime?: string;
+  thumbnailLink?: string;
   imageMediaMetadata?: {
     width?: number;
     height?: number;
   };
+  videoMediaMetadata?: {
+    width?: number;
+    height?: number;
+    durationMillis?: string;
+  };
 }
 
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|avif|heic)$/i;
-const CACHE_TTL_MS = 60_000; // 60s refresh so newly uploaded Drive photos appear rapidly
+const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|m4v)$/i;
+const CACHE_TTL_MS = 60_000;
 
 let cachedMoments: { payload: DriveMomentsPayload; expiresAt: number } | null =
   null;
@@ -132,40 +142,81 @@ export async function getServiceAccountAccessToken(): Promise<string | null> {
 }
 
 function buildFallbackPayload(folderId: string): DriveMomentsPayload {
+  const photos: GalleryMoment[] = PROFILE_CONFIG.fallbackMoments.map((m) => ({
+    id: m.id,
+    src: m.src,
+    alt: m.alt,
+    mediaType: "image",
+    captionKey: m.captionKey,
+    width: m.width,
+    height: m.height,
+    focalPoint: m.focalPoint,
+    tag: m.tag,
+    capturedAt: m.capturedAt,
+    source: "local-fallback",
+  }));
+
+  // Include Dolly's 2 official verified Drive dance videos right in the fallback showcase too!
+  const videos: GalleryMoment[] = [
+    {
+      id: "11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt",
+      src: PROFILE_CONFIG.heroAssets.stagePortrait,
+      embedUrl:
+        "https://drive.google.com/file/d/11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt/preview",
+      alt: "VJ Dolly Official Dance Reel #1 (@TOP-1919)",
+      mediaType: "video",
+      mimeType: "video/mp4",
+      caption: "VJ Dolly Stage Dance Reel • @TOP-1919 ✨",
+      width: 1080,
+      height: 1920,
+      focalPoint: "50% 58%",
+      tag: "Video Reel",
+      capturedAt: "2026-12-08",
+      source: "google-drive",
+    },
+    {
+      id: "1NRIbM5MGqPQwXAX56oFbonbw_nFso68v",
+      src: PROFILE_CONFIG.heroAssets.editorialPortrait,
+      embedUrl:
+        "https://drive.google.com/file/d/1NRIbM5MGqPQwXAX56oFbonbw_nFso68v/preview",
+      alt: "VJ Dolly Official Dance Reel #2 (@naomimouymumu)",
+      mediaType: "video",
+      mimeType: "video/mp4",
+      caption: "VJ Dolly Live Performance Clip 💕",
+      width: 1080,
+      height: 1920,
+      focalPoint: "50% 52%",
+      tag: "Video Reel",
+      capturedAt: "2026-12-11",
+      source: "google-drive",
+    },
+  ];
+
   return {
     source: "local-fallback",
     folderId,
     updatedAt: new Date().toISOString(),
-    items: PROFILE_CONFIG.fallbackMoments.map((m) => ({
-      id: m.id,
-      src: m.src,
-      alt: m.alt,
-      captionKey: m.captionKey,
-      width: m.width,
-      height: m.height,
-      focalPoint: m.focalPoint,
-      tag: m.tag,
-      capturedAt: m.capturedAt,
-      source: "local-fallback",
-    })),
+    items: [...photos.slice(0, 2), ...videos, ...photos.slice(2)],
   };
 }
 
-function cleanFileCaption(filename: string): string {
+function cleanFileCaption(filename: string, isVideo: boolean): string {
   const withoutExt = filename.replace(/\.[^/.]+$/, "");
-  if (/^(\d{10,}|[a-f0-9]{16,}|messenger_creation_|img_\d+)/i.test(withoutExt)) {
-    return "Official Moment • VJ Dolly";
+  if (
+    /^(\d{10,}|[a-f0-9]{16,}|messenger_creation_|img_\d+|video_\d+)/i.test(
+      withoutExt
+    )
+  ) {
+    return isVideo ? "Official Dance Reel • VJ Dolly 🎬" : "Official Moment • VJ Dolly";
   }
   return withoutExt.replace(/[_-]+/g, " ").trim();
 }
 
 /**
  * Tier 3 Zero-Config Public Folder Auto-Sync:
- * Fetches Google Drive's public embedded folder listing HTML so any newly uploaded
- * image in a public ("Anyone with the link") folder automatically appears on the
- * site even before an API key or Service Account is configured.
+ * Automatically discovers BOTH new photos AND new videos uploaded to a public Google Drive folder!
  */
-async function fetchPublicEmbeddedDriveImages(
+async function fetchPublicEmbeddedDriveMedia(
   folderId: string,
   useDirectCdnUrl: boolean
 ): Promise<GalleryMoment[]> {
@@ -189,7 +240,6 @@ async function fetchPublicEmbeddedDriveImages(
     if (!res.ok) return [];
     const html = await res.text();
 
-    // Parse entries: id="entry-<FILE_ID>" ... <div class="flip-entry-title">filename.jpg</div>
     const entryRegex =
       /id="entry-([a-zA-Z0-9_-]{15,})"[\s\S]*?class="flip-entry-title">([^<]+)</g;
 
@@ -201,21 +251,36 @@ async function fetchPublicEmbeddedDriveImages(
     while ((match = entryRegex.exec(html)) !== null) {
       const id = match[1];
       const rawName = match[2].trim();
-      if (!id || seen.has(id) || !IMAGE_EXT_REGEX.test(rawName)) continue;
+      const isImg = IMAGE_EXT_REGEX.test(rawName);
+      const isVid = VIDEO_EXT_REGEX.test(rawName);
+      if (!id || seen.has(id) || (!isImg && !isVid)) continue;
       seen.add(id);
 
-      const caption = cleanFileCaption(rawName);
+      const caption = cleanFileCaption(rawName, isVid);
       results.push({
         id,
-        src: useDirectCdnUrl
-          ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
-          : `/api/drive-image/${encodeURIComponent(id)}`,
+        src: isVid
+          ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w900`
+          : useDirectCdnUrl
+            ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
+            : `/api/drive-image/${encodeURIComponent(id)}`,
+        embedUrl: isVid
+          ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`
+          : undefined,
+        mediaType: isVid ? "video" : "image",
+        mimeType: isVid ? "video/mp4" : "image/jpeg",
         alt: `VJ Dolly — ${caption}`,
         caption,
         width: 1080,
-        height: 1440,
+        height: isVid ? 1920 : 1440,
         focalPoint: "50% 25%",
-        tag: idx % 3 === 0 ? "Stage" : idx % 3 === 1 ? "Spotlight" : "Backstage",
+        tag: isVid
+          ? "Video Reel"
+          : idx % 3 === 0
+            ? "Stage"
+            : idx % 3 === 1
+              ? "Spotlight"
+              : "Backstage",
         capturedAt: new Date().toISOString().slice(0, 10),
         source: "google-drive",
       });
@@ -246,16 +311,16 @@ export async function fetchDriveMoments(options?: {
     return cachedMoments.payload;
   }
 
-  // Tier 1 & 2: Official Google Drive API v3 (Service Account or API Key)
+  // Tier 1 & 2: Official Google Drive API v3 (supports BOTH images AND videos!)
   if (apiKey || hasServiceAccount) {
     try {
-      const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
+      const query = `'${folderId}' in parents and (mimeType contains 'image/' or mimeType contains 'video/') and trashed = false`;
       const params = new URLSearchParams({
         q: query,
         fields:
-          "files(id,name,mimeType,createdTime,modifiedTime,imageMediaMetadata(width,height))",
+          "files(id,name,mimeType,createdTime,modifiedTime,thumbnailLink,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis))",
         orderBy: "modifiedTime desc",
-        pageSize: "50",
+        pageSize: "60",
         supportsAllDrives: "true",
         includeItemsFromAllDrives: "true",
       });
@@ -283,30 +348,54 @@ export async function fetchDriveMoments(options?: {
 
       if (res.ok) {
         const data = (await res.json()) as { files?: DriveApiFile[] };
-        const files = (data.files ?? []).filter((f) =>
-          f.mimeType?.startsWith("image/")
+        const files = (data.files ?? []).filter(
+          (f) =>
+            f.mimeType?.startsWith("image/") || f.mimeType?.startsWith("video/")
         );
 
         if (files.length > 0) {
-          const items: GalleryMoment[] = files.map((file, idx) => ({
-            id: file.id,
-            src: isStaticExport
-              ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`
-              : `/api/drive-image/${encodeURIComponent(file.id)}`,
-            alt: `VJ Dolly — ${cleanFileCaption(file.name)}`,
-            caption: cleanFileCaption(file.name),
-            width: file.imageMediaMetadata?.width ?? 1080,
-            height: file.imageMediaMetadata?.height ?? 1440,
-            focalPoint: "50% 25%",
-            tag:
-              idx % 3 === 0 ? "Stage" : idx % 3 === 1 ? "Spotlight" : "Backstage",
-            capturedAt: (
-              file.modifiedTime ??
-              file.createdTime ??
-              new Date().toISOString()
-            ).slice(0, 10),
-            source: "google-drive",
-          }));
+          const items: GalleryMoment[] = files.map((file, idx) => {
+            const isVid = file.mimeType.startsWith("video/");
+            const caption = cleanFileCaption(file.name, isVid);
+            return {
+              id: file.id,
+              src: isVid
+                ? file.thumbnailLink?.replace(/=s\d+$/, "=w900") ||
+                  `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w900`
+                : isStaticExport
+                  ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`
+                  : `/api/drive-image/${encodeURIComponent(file.id)}`,
+              embedUrl: isVid
+                ? `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`
+                : undefined,
+              mediaType: isVid ? "video" : "image",
+              mimeType: file.mimeType,
+              alt: `VJ Dolly — ${caption}`,
+              caption,
+              width:
+                file.imageMediaMetadata?.width ??
+                file.videoMediaMetadata?.width ??
+                1080,
+              height:
+                file.imageMediaMetadata?.height ??
+                file.videoMediaMetadata?.height ??
+                (isVid ? 1920 : 1440),
+              focalPoint: "50% 25%",
+              tag: isVid
+                ? "Video Reel"
+                : idx % 3 === 0
+                  ? "Stage"
+                  : idx % 3 === 1
+                    ? "Spotlight"
+                    : "Backstage",
+              capturedAt: (
+                file.modifiedTime ??
+                file.createdTime ??
+                new Date().toISOString()
+              ).slice(0, 10),
+              source: "google-drive",
+            };
+          });
 
           const payload: DriveMomentsPayload = {
             source: "google-drive",
@@ -324,9 +413,9 @@ export async function fetchDriveMoments(options?: {
     }
   }
 
-  // Tier 3: Zero-config public Drive folder auto-sync (skipped during static build so bundled local images remain primary on offline/static host)
+  // Tier 3: Zero-config public Drive folder auto-sync (Photos + Videos!)
   if (!isStaticExport) {
-    const publicItems = await fetchPublicEmbeddedDriveImages(folderId, false);
+    const publicItems = await fetchPublicEmbeddedDriveMedia(folderId, false);
     if (publicItems.length > 0) {
       const payload: DriveMomentsPayload = {
         source: "google-drive",
@@ -339,6 +428,6 @@ export async function fetchDriveMoments(options?: {
     }
   }
 
-  // Tier 4: Bundled authentic VJ Dolly photos fallback
+  // Tier 4: Bundled authentic VJ Dolly photos + Drive video reels fallback
   return buildFallbackPayload(folderId);
 }

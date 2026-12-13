@@ -4,8 +4,7 @@ export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = (
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    "https://hengsadee-creator.github.io/vj-dolly"
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://vj-dolly.vercel.app"
   ).replace(/\/$/, "");
 
   const now = new Date();
@@ -18,6 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/chat/", changeFrequency: "daily", priority: 0.9 },
     { path: "/moments/", changeFrequency: "daily", priority: 0.9 },
     { path: "/schedule/", changeFrequency: "daily", priority: 0.9 },
+    { path: "/promo/", changeFrequency: "weekly", priority: 0.85 },
     { path: "/links/", changeFrequency: "weekly", priority: 0.85 },
     { path: "/about/", changeFrequency: "weekly", priority: 0.8 },
   ];

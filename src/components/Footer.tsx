@@ -14,10 +14,11 @@ export function Footer() {
   const internalLinks = [
     { href: "/", label: dict.nav.home },
     { href: "/chat", label: "Direct Chat" },
-    { href: "/about", label: dict.nav.about },
+    { href: "/moments", label: dict.nav.moments },
     { href: "/schedule", label: dict.nav.schedule },
     { href: "/links", label: dict.nav.links },
-    { href: "/moments", label: dict.nav.moments },
+    { href: "/promo", label: "Promo Kit" },
+    { href: "/about", label: dict.nav.about },
     { href: "/profile", label: "Profile" },
     { href: "/admin", label: "Dolly Admin" },
   ];

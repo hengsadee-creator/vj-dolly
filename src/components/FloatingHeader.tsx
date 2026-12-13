@@ -56,9 +56,10 @@ export function FloatingHeader({
   const navItems = [
     { href: "/", label: dict.nav.home },
     { href: "/chat", label: isThai ? "แชท & คอล" : "Chat & Call", isChat: true },
+    { href: "/moments", label: dict.nav.moments },
     { href: "/schedule", label: dict.nav.schedule, hasLiveDot: true },
     { href: "/links", label: dict.nav.links },
-    { href: "/moments", label: dict.nav.moments },
+    { href: "/promo", label: isThai ? "โปรโมท" : "Promo" },
     { href: "/about", label: dict.nav.about },
   ];
 

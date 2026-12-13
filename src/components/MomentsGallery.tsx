@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Cloud, Expand, Heart, RefreshCw, Sparkles } from "lucide-react";
+import { Cloud, Expand, Film, Heart, Play, RefreshCw, Sparkles } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { DriveMomentsPayload, GalleryMoment } from "@/lib/drive";
@@ -44,11 +44,14 @@ export function MomentsGallery({
   limit,
   compactTop = false,
 }: MomentsGalleryProps) {
-  const { dict, onboarding } = useLanguage();
+  const { lang, dict, onboarding } = useLanguage();
   const [moments, setMoments] = useState<DriveMomentsPayload>(initialMoments);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [filter, setFilter] = useState<"all" | "loved">("all");
+  const [filter, setFilter] = useState<"all" | "photos" | "videos" | "loved">(
+    "all"
+  );
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const isThai = lang === "th";
 
   const syncLatestDriveMoments = useCallback(async () => {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
@@ -57,7 +60,6 @@ export function MomentsGallery({
 
     setIsSyncing(true);
     try {
-      // 1. Server API route (Vercel / Cloud Run / Remote API Base)
       if (!isStaticExport || apiBase) {
         const res = await fetch(`${apiBase}/api/drive-images`, {
           cache: "no-store",
@@ -71,16 +73,15 @@ export function MomentsGallery({
         }
       }
 
-      // 2. Direct client-side Public Google Drive API v3 auto-sync (works even on static GitHub Pages!)
       if (publicDriveApiKey) {
         const folderId = PROFILE_CONFIG.googleDrive.defaultFolderId;
-        const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
+        const query = `'${folderId}' in parents and (mimeType contains 'image/' or mimeType contains 'video/') and trashed = false`;
         const params = new URLSearchParams({
           q: query,
           fields:
-            "files(id,name,mimeType,modifiedTime,imageMediaMetadata(width,height))",
+            "files(id,name,mimeType,modifiedTime,thumbnailLink,imageMediaMetadata(width,height))",
           orderBy: "modifiedTime desc",
-          pageSize: "40",
+          pageSize: "50",
           key: publicDriveApiKey,
         });
         const driveRes = await fetch(
@@ -92,7 +93,9 @@ export function MomentsGallery({
             files?: Array<{
               id: string;
               name: string;
+              mimeType?: string;
               modifiedTime?: string;
+              thumbnailLink?: string;
               imageMediaMetadata?: { width?: number; height?: number };
             }>;
           };
@@ -101,26 +104,40 @@ export function MomentsGallery({
               source: "google-drive",
               folderId,
               updatedAt: new Date().toISOString(),
-              items: data.files.map((f, idx) => ({
-                id: f.id,
-                src: `https://lh3.googleusercontent.com/d/${encodeURIComponent(f.id)}=w1400`,
-                alt: `VJ Dolly — ${f.name}`,
-                caption: "Official Moment • VJ Dolly",
-                width: f.imageMediaMetadata?.width ?? 1080,
-                height: f.imageMediaMetadata?.height ?? 1440,
-                focalPoint: "50% 25%",
-                tag:
-                  idx % 3 === 0
-                    ? "Stage"
-                    : idx % 3 === 1
-                      ? "Spotlight"
-                      : "Backstage",
-                capturedAt: (f.modifiedTime ?? new Date().toISOString()).slice(
-                  0,
-                  10
-                ),
-                source: "google-drive",
-              })),
+              items: data.files.map((f, idx) => {
+                const isVid = Boolean(f.mimeType?.startsWith("video/"));
+                return {
+                  id: f.id,
+                  src: isVid
+                    ? f.thumbnailLink?.replace(/=s\d+$/, "=w900") ||
+                      `https://lh3.googleusercontent.com/d/${encodeURIComponent(f.id)}=w900`
+                    : `https://lh3.googleusercontent.com/d/${encodeURIComponent(f.id)}=w1400`,
+                  embedUrl: isVid
+                    ? `https://drive.google.com/file/d/${encodeURIComponent(f.id)}/preview`
+                    : undefined,
+                  mediaType: isVid ? "video" : "image",
+                  mimeType: f.mimeType,
+                  alt: `VJ Dolly — ${f.name}`,
+                  caption: isVid
+                    ? "Official Dance Reel • VJ Dolly 🎬"
+                    : "Official Moment • VJ Dolly",
+                  width: f.imageMediaMetadata?.width ?? 1080,
+                  height: f.imageMediaMetadata?.height ?? (isVid ? 1920 : 1440),
+                  focalPoint: "50% 25%",
+                  tag: isVid
+                    ? "Video Reel"
+                    : idx % 3 === 0
+                      ? "Stage"
+                      : idx % 3 === 1
+                        ? "Spotlight"
+                        : "Backstage",
+                  capturedAt: (f.modifiedTime ?? new Date().toISOString()).slice(
+                    0,
+                    10
+                  ),
+                  source: "google-drive",
+                };
+              }),
             });
           }
         }
@@ -132,7 +149,6 @@ export function MomentsGallery({
     }
   }, []);
 
-  // Automatically check Google Drive for newly uploaded photos every 90s & on tab focus
   useEffect(() => {
     const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
     const hasAutoSyncSource =
@@ -188,11 +204,22 @@ export function MomentsGallery({
     [lovedIds]
   );
 
+  const videoCount = useMemo(
+    () => moments.items.filter((i) => i.mediaType === "video").length,
+    [moments.items]
+  );
+
+  const photoCount = moments.items.length - videoCount;
+
   const visibleItems = useMemo(() => {
     const base =
       filter === "loved"
         ? moments.items.filter((item) => lovedIds[item.id])
-        : moments.items;
+        : filter === "videos"
+          ? moments.items.filter((item) => item.mediaType === "video")
+          : filter === "photos"
+            ? moments.items.filter((item) => item.mediaType !== "video")
+            : moments.items;
     return limit ? base.slice(0, limit) : base;
   }, [filter, limit, lovedIds, moments.items]);
 
@@ -277,6 +304,35 @@ export function MomentsGallery({
             }`}
           >
             {dict.gallery.allFilter} ({moments.items.length})
+          </button>
+
+          <button
+            id="gallery-filter-photos"
+            type="button"
+            onClick={() => setFilter("photos")}
+            className={`rounded-full border px-3.5 py-2 text-xs font-semibold transition-all ${
+              filter === "photos"
+                ? "border-[#ff4d94] bg-[#ff4d94] text-white"
+                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
+            }`}
+          >
+            {isThai ? "รูปภาพ" : "Photos"} ({photoCount})
+          </button>
+
+          <button
+            id="gallery-filter-videos"
+            type="button"
+            onClick={() => setFilter("videos")}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all ${
+              filter === "videos"
+                ? "border-[#ff4d94] bg-[#ff4d94] text-white"
+                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
+            }`}
+          >
+            <Film className="h-3.5 w-3.5 text-[#ffb6d9]" />
+            <span>
+              {isThai ? "วิดีโอ" : "Videos"} ({videoCount})
+            </span>
           </button>
 
           <button
@@ -366,9 +422,18 @@ export function MomentsGallery({
 
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090d]/88 via-[#09090d]/15 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95" />
 
-                  <span className="absolute top-3 left-3 rounded-full border border-[#ffd6e9]/22 bg-[#09090d]/55 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-[#ffd6e9] uppercase backdrop-blur-md">
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border border-[#ffd6e9]/22 bg-[#09090d]/60 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-[#ffd6e9] uppercase backdrop-blur-md">
+                    {item.mediaType === "video" && (
+                      <Film className="h-3 w-3 text-[#ff4d94]" />
+                    )}
                     {item.tag}
                   </span>
+
+                  {item.mediaType === "video" && (
+                    <span className="pointer-events-none absolute top-1/2 left-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[#ffd6e9]/50 bg-[#ff4d94]/80 text-white shadow-[0_0_32px_rgba(255,46,136,0.85)] backdrop-blur-md transition-transform duration-300 group-hover:scale-110">
+                      <Play className="ml-0.5 h-6 w-6 fill-white" />
+                    </span>
+                  )}
 
                   <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 sm:inset-x-4 sm:bottom-4">
                     <div className="min-w-0">

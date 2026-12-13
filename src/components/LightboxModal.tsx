@@ -84,7 +84,7 @@ export function LightboxModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#07060a]/92 p-4 backdrop-blur-2xl sm:p-6"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#07060a]/94 p-4 backdrop-blur-2xl sm:p-6"
         >
           {/* Top Bar */}
           <div
@@ -93,6 +93,7 @@ export function LightboxModal({
           >
             <span className="tabular-nums rounded-full border border-[#ffb6d9]/20 bg-[#17121e]/80 px-3.5 py-1.5 text-xs font-medium text-[#ffd6e9]">
               {activeIndex + 1} / {items.length}
+              {activeItem.mediaType === "video" ? " • 🎬 Video" : ""}
             </span>
 
             <div className="flex items-center gap-2">
@@ -134,7 +135,7 @@ export function LightboxModal({
             </div>
           </div>
 
-          {/* Center Swipeable Stage */}
+          {/* Center Swipeable Photo or 9:16 Video Player Stage */}
           <div
             onClick={(e) => e.stopPropagation()}
             className="relative my-3 flex w-full max-w-4xl flex-1 items-center justify-center"
@@ -142,7 +143,7 @@ export function LightboxModal({
             {items.length > 1 && (
               <button
                 type="button"
-                aria-label="Previous photo"
+                aria-label="Previous item"
                 onClick={() =>
                   onChangeIndex((activeIndex - 1 + items.length) % items.length)
                 }
@@ -152,33 +153,45 @@ export function LightboxModal({
               </button>
             )}
 
-            <motion.div
-              key={activeItem.id}
-              drag="x"
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={0.22}
-              onDragEnd={handleDragEnd}
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ duration: 0.24 }}
-              className="relative flex h-[66vh] w-full max-w-xl cursor-grab items-center justify-center overflow-hidden rounded-[28px] border border-[#ffb6d9]/22 bg-[#110e16] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.95)] active:cursor-grabbing sm:h-[74vh]"
-            >
-              <Image
-                src={activeItem.src}
-                alt={activeItem.alt}
-                fill
-                sizes="(max-width: 768px) 94vw, 640px"
-                className="object-contain select-none"
-                draggable={false}
-                priority
-              />
-            </motion.div>
+            {activeItem.mediaType === "video" && activeItem.embedUrl ? (
+              <div className="relative aspect-[9/16] h-[72vh] max-w-[92vw] overflow-hidden rounded-[28px] border border-[#ff4d94]/40 bg-black shadow-[0_30px_90px_-20px_rgba(255,46,136,0.45)] sm:h-[78vh]">
+                <iframe
+                  src={activeItem.embedUrl}
+                  title={activeItem.alt}
+                  allow="autoplay; fullscreen"
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
+              </div>
+            ) : (
+              <motion.div
+                key={activeItem.id}
+                drag="x"
+                dragConstraints={{ left: 0, right: 0 }}
+                dragElastic={0.22}
+                onDragEnd={handleDragEnd}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.24 }}
+                className="relative flex h-[68vh] w-full max-w-xl cursor-grab items-center justify-center overflow-hidden rounded-[28px] border border-[#ffb6d9]/22 bg-[#110e16] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.95)] active:cursor-grabbing sm:h-[76vh]"
+              >
+                <Image
+                  src={activeItem.src}
+                  alt={activeItem.alt}
+                  fill
+                  sizes="(max-width: 768px) 94vw, 640px"
+                  className="object-contain select-none"
+                  draggable={false}
+                  priority
+                />
+              </motion.div>
+            )}
 
             {items.length > 1 && (
               <button
                 type="button"
-                aria-label="Next photo"
+                aria-label="Next item"
                 onClick={() => onChangeIndex((activeIndex + 1) % items.length)}
                 className="absolute right-0 z-10 hidden h-11 w-11 items-center justify-center rounded-full border border-[#ffb6d9]/22 bg-[#14101a]/80 text-[#fff5f9] backdrop-blur-md transition-all hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/20 sm:flex"
               >

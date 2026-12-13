@@ -6,6 +6,7 @@ import {
   Camera,
   Captions,
   FlipHorizontal2,
+  Heart,
   Mic,
   MicOff,
   PhoneCall,
@@ -86,6 +87,7 @@ export function BeautyVideoCallStudio({
   const rafRef = useRef<number | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const chatFeedRef = useRef<HTMLDivElement>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -93,14 +95,15 @@ export function BeautyVideoCallStudio({
   const [mirror, setMirror] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [videoOn, setVideoOn] = useState(true);
-  const [showSliders, setShowSliders] = useState(true);
+  const [showSliders, setShowSliders] = useState(false);
+  const [heartCount, setHeartCount] = useState(0);
 
   // Beauty Filter Controls (0..100)
   const [skinSmooth, setSkinSmooth] = useState(55);
   const [glowBright, setGlowBright] = useState(35);
   const [pinkTint, setPinkTint] = useState(28);
 
-  // Call & Live Speech Subtitle State
+  // Call & TikTok LIVE-style Scrolling Chat/Subtitle Feed
   const [callState, setCallState] = useState<
     "preview" | "ringing" | "active" | "ended"
   >("preview");
@@ -114,6 +117,12 @@ export function BeautyVideoCallStudio({
   useEffect(() => {
     beautyRef.current = { skinSmooth, glowBright, pinkTint, mirror };
   }, [skinSmooth, glowBright, pinkTint, mirror]);
+
+  useEffect(() => {
+    if (chatFeedRef.current) {
+      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
+    }
+  }, [subtitles.length, interimText]);
 
   const speakerLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const targetLang: SupportedLang = role === "dolly" ? fanLang : "th";
@@ -143,7 +152,7 @@ export function BeautyVideoCallStudio({
         createdAt: new Date().toISOString(),
       };
 
-      setSubtitles((prev) => [...prev.slice(-12), localSub]);
+      setSubtitles((prev) => [...prev.slice(-24), localSub]);
 
       if (hasBackend && (callState === "ringing" || callState === "active")) {
         try {
@@ -169,7 +178,7 @@ export function BeautyVideoCallStudio({
     [adminPin, apiBase, callState, fanId, hasBackend, role, speakerLang, targetLang]
   );
 
-  // Start Camera + 60fps Real-Time Beauty Canvas Pipeline
+  // Start Camera in TRUE Unzoomed Full-Frame 9:16 (NO digital zoom, NO forced crop!)
   useEffect(() => {
     if (!open) return;
 
@@ -184,11 +193,14 @@ export function BeautyVideoCallStudio({
           return;
         }
         setCameraError(null);
+
+        // Request native 9:16 portrait framing with NO digital zoom
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode,
-            width: { ideal: 720 },
-            height: { ideal: 1280 },
+            aspectRatio: { ideal: 9 / 16 },
+            width: { ideal: 1080 },
+            height: { ideal: 1920 },
           },
           audio: true,
         });
@@ -198,6 +210,21 @@ export function BeautyVideoCallStudio({
           return;
         }
 
+        // Explicitly lock zoom to 1x if device camera supports zoom constraint
+        const videoTrack = stream.getVideoTracks()[0];
+        try {
+          const caps = videoTrack?.getCapabilities?.() as
+            | { zoom?: { min?: number } }
+            | undefined;
+          if (caps?.zoom?.min !== undefined) {
+            await videoTrack.applyConstraints({
+              advanced: [{ zoom: caps.zoom.min } as MediaTrackConstraintSet],
+            });
+          }
+        } catch {
+          // Device does not expose optical/digital zoom constraint
+        }
+
         streamRef.current = stream;
         if (rawVideoRef.current) {
           rawVideoRef.current.srcObject = stream;
@@ -205,14 +232,14 @@ export function BeautyVideoCallStudio({
         }
         setCameraReady(true);
 
-        // Real-time Beauty Filter Render Loop (Skin Smooth + Bright Glow + Dolly Rose Tint)
+        // Real-time 60fps Unzoomed Canvas Beauty Filter Loop (exact native frame dimensions!)
         const renderLoop = () => {
           if (cancelled) return;
           const video = rawVideoRef.current;
           const canvas = beautyCanvasRef.current;
           if (video && canvas && video.readyState >= 2) {
             const w = video.videoWidth || 720;
-            const h = video.videoHeight || 960;
+            const h = video.videoHeight || 1280;
             if (canvas.width !== w || canvas.height !== h) {
               canvas.width = w;
               canvas.height = h;
@@ -232,14 +259,12 @@ export function BeautyVideoCallStudio({
                 ctx.scale(-1, 1);
               }
 
-              // Base crisp frame with luminance boost & subtle saturation
               const brightnessVal = 1 + bright * 0.0032;
               const contrastVal = 1 - smooth * 0.0012 + bright * 0.0008;
               const saturateVal = 1 + pink * 0.0022;
               ctx.filter = `brightness(${brightnessVal.toFixed(3)}) contrast(${contrastVal.toFixed(3)}) saturate(${saturateVal.toFixed(3)})`;
               ctx.drawImage(video, 0, 0, w, h);
 
-              // Skin-smoothing soft-focus luminance overlay (preserves crisp facial features!)
               if (smooth > 0) {
                 ctx.globalAlpha = Math.min(0.46, smooth * 0.0046);
                 ctx.filter = `blur(${(1.2 + smooth * 0.032).toFixed(2)}px) brightness(${(brightnessVal + 0.04).toFixed(3)})`;
@@ -247,7 +272,6 @@ export function BeautyVideoCallStudio({
                 ctx.globalAlpha = 1;
               }
 
-              // Signature Dolly Rose-Pink soft glow tint
               if (pink > 0) {
                 ctx.filter = "none";
                 ctx.globalCompositeOperation = "soft-light";
@@ -309,12 +333,13 @@ export function BeautyVideoCallStudio({
       return;
     }
 
-    const SpeechCtor = (
-      window as unknown as {
-        SpeechRecognition?: new () => SpeechRecognitionLike;
-        webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-      }
-    ).SpeechRecognition ||
+    const SpeechCtor =
+      (
+        window as unknown as {
+          SpeechRecognition?: new () => SpeechRecognitionLike;
+          webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+        }
+      ).SpeechRecognition ||
       (
         window as unknown as {
           webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -328,6 +353,10 @@ export function BeautyVideoCallStudio({
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
+
+    rec.onstart = () => {
+      if (active) setSpeechListening(true);
+    };
 
     rec.onresult = (event) => {
       let interim = "";
@@ -357,10 +386,6 @@ export function BeautyVideoCallStudio({
       }
     };
 
-    rec.onstart = () => {
-      if (active) setSpeechListening(true);
-    };
-
     try {
       rec.start();
       recognitionRef.current = rec;
@@ -381,7 +406,11 @@ export function BeautyVideoCallStudio({
 
   // Poll remote call signaling & remote live subtitles while ringing/active
   useEffect(() => {
-    if (!open || !hasBackend || (callState !== "ringing" && callState !== "active")) {
+    if (
+      !open ||
+      !hasBackend ||
+      (callState !== "ringing" && callState !== "active")
+    ) {
       return;
     }
     let active = true;
@@ -404,7 +433,11 @@ export function BeautyVideoCallStudio({
 
         if (sess.status === "active" && callState === "ringing") {
           setCallState("active");
-          if (sess.answerSdp && pcRef.current && !pcRef.current.currentRemoteDescription) {
+          if (
+            sess.answerSdp &&
+            pcRef.current &&
+            !pcRef.current.currentRemoteDescription
+          ) {
             await pcRef.current
               .setRemoteDescription(JSON.parse(sess.answerSdp))
               .catch(() => {});
@@ -414,7 +447,7 @@ export function BeautyVideoCallStudio({
         }
 
         if (sess.subtitles && sess.subtitles.length > 0) {
-          setSubtitles(sess.subtitles.slice(-12));
+          setSubtitles(sess.subtitles.slice(-24));
         }
       } catch {
         // Keep polling
@@ -448,15 +481,14 @@ export function BeautyVideoCallStudio({
     const canvas = beautyCanvasRef.current;
     if (!canvas) return;
     const link = document.createElement("a");
-    link.download = `vj-dolly-beauty-${Date.now()}.jpg`;
-    link.href = canvas.toDataURL("image/jpeg", 0.92);
+    link.download = `vj-dolly-9x16-${Date.now()}.jpg`;
+    link.href = canvas.toDataURL("image/jpeg", 0.94);
     link.click();
   };
 
   const startOrAcceptVideoCall = async () => {
     setCallState(role === "dolly" ? "active" : "ringing");
 
-    // Prepare WebRTC PeerConnection using the Beauty-filtered Canvas stream!
     try {
       const pc = new RTCPeerConnection({
         iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
@@ -494,7 +526,6 @@ export function BeautyVideoCallStudio({
           }),
         });
       } else {
-        // Dolly Admin accepting fan's incoming call
         const callRes = await fetch(
           `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
           { cache: "no-store" }
@@ -504,7 +535,9 @@ export function BeautyVideoCallStudio({
         };
         let answerSdp: string | undefined;
         if (callData.callSession?.offerSdp) {
-          await pc.setRemoteDescription(JSON.parse(callData.callSession.offerSdp));
+          await pc.setRemoteDescription(
+            JSON.parse(callData.callSession.offerSdp)
+          );
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           answerSdp = JSON.stringify(answer);
@@ -523,7 +556,7 @@ export function BeautyVideoCallStudio({
         });
       }
     } catch {
-      // Beauty preview & live subtitles remain fully usable even without remote peer
+      // Keep studio usable even if peer isn't connected yet
     }
   };
 
@@ -542,8 +575,6 @@ export function BeautyVideoCallStudio({
     onClose();
   };
 
-  const latestSub = subtitles[subtitles.length - 1];
-
   return (
     <AnimatePresence>
       {open && (
@@ -554,9 +585,9 @@ export function BeautyVideoCallStudio({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex flex-col bg-[#08060c]/96 backdrop-blur-2xl"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/96 sm:p-4"
         >
-          {/* Hidden raw camera element fed into Beauty Canvas */}
+          {/* Hidden raw video feed */}
           <video
             ref={rawVideoRef}
             playsInline
@@ -565,309 +596,325 @@ export function BeautyVideoCallStudio({
             className="hidden"
           />
 
-          {/* Top Bar */}
-          <div className="flex items-center justify-between gap-3 border-b border-[#ffb6d9]/14 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#ff4d94]/22 text-[#ff4d94]">
-                <Sparkles className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-sm font-bold text-[#fff5f9]">
-                  {role === "dolly"
-                    ? `Dolly Beauty Call • ${fanName}`
-                    : "VJ Dolly Beauty Video Call Studio"}
+          {/* TRUE 9:16 FULL-HEIGHT TIKTOK LIVE STAGE (ZERO ZOOM / ZERO CROP) */}
+          <div className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-black sm:aspect-[9/16] sm:h-[94dvh] sm:w-auto sm:rounded-[32px] sm:border sm:border-[#ffb6d9]/26 sm:shadow-[0_32px_90px_-18px_rgba(255,46,136,0.45)]">
+            {cameraError ? (
+              <div className="flex flex-col items-center justify-center p-6 text-center">
+                <Camera className="h-10 w-10 text-[#ff4d94]" />
+                <p className="mt-3 text-sm font-medium text-[#fff5f9]">
+                  {cameraError}
                 </p>
-                <p className="text-[11px] text-[#ffb6d9]">
-                  {callState === "ringing"
-                    ? "Ringing VJ Dolly..."
-                    : callState === "active"
-                      ? "1-on-1 Live Video Call Connected"
-                      : "Beauty Camera Preview • Live Voice Translation Ready"}
-                  {" • "}
-                  {speakerLang.toUpperCase()} ↔ {targetLang.toUpperCase()}
-                </p>
+              </div>
+            ) : (
+              <>
+                {/* object-contain guarantees ZERO digital zoom or unwanted cropping! */}
+                <canvas
+                  ref={beautyCanvasRef}
+                  className={`h-full w-full object-contain transition-opacity ${
+                    videoOn ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+                {!cameraReady && (
+                  <div className="absolute inset-0 flex items-center justify-center text-xs text-[#ffb6d9]">
+                    Starting 9:16 Beauty Camera (1x Native)...
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Remote Peer PIP */}
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              className="pointer-events-none absolute top-16 right-14 h-32 w-20 rounded-2xl border border-[#ffb6d9]/45 bg-black/80 object-contain opacity-0 data-[active=true]:opacity-100"
+              data-active={callState === "active"}
+            />
+
+            {/* TOP TIKTOK-STYLE LIVE PILL BAR */}
+            <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/50 px-3 py-1.5 backdrop-blur-md">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#ff4d94]" />
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-white">
+                    {role === "dolly" ? `VJ Dolly ↔ ${fanName}` : "VJ Dolly 9:16 Call"}
+                  </p>
+                  <p className="text-[10px] text-[#ffd6e9]">
+                    9:16 1x • {speakerLang.toUpperCase()} ↔ {targetLang.toUpperCase()}
+                    {speechListening ? " • 🎙️ Live CC" : ""}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {heartCount > 0 && (
+                  <span className="rounded-full bg-[#ff4d94]/80 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md">
+                    💕 {heartCount}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Video Studio"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md hover:border-[#ff4d94]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Video Studio"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#ffb6d9]/22 bg-[#16121e] text-[#fff5f9] hover:border-[#ff4d94]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+            {/* RIGHT-SIDE VERTICAL TIKTOK ACTION RAIL */}
+            <div className="absolute right-2.5 bottom-36 z-20 flex flex-col items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setHeartCount((c) => c + 1)}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-[#ff4d94]/50 bg-black/50 text-[#ff4d94] backdrop-blur-md active:scale-90"
+                title="Send Heart"
+              >
+                <Heart className="h-5 w-5 fill-[#ff4d94]" />
+              </button>
 
-          {/* Center Video Stage */}
-          <div className="relative mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center overflow-hidden p-3 sm:p-5">
-            <div className="relative h-full max-h-[66vh] w-full max-w-md overflow-hidden rounded-[30px] border border-[#ffb6d9]/26 bg-[#110d17] shadow-[0_28px_80px_-20px_rgba(255,46,136,0.35)] sm:max-w-lg">
-              {cameraError ? (
-                <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                  <Camera className="h-10 w-10 text-[#ff4d94]" />
-                  <p className="mt-3 text-sm font-medium text-[#fff5f9]">
-                    {cameraError}
-                  </p>
+              <button
+                type="button"
+                onClick={() => setShowSliders((v) => !v)}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
+                  showSliders
+                    ? "border-[#ff4d94] bg-[#ff4d94]/40 text-white"
+                    : "border-white/20 bg-black/50 text-[#ffd6e9]"
+                }`}
+                title="Beauty Sliders"
+              >
+                <SlidersHorizontal className="h-4.5 w-4.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSubtitlesOn((v) => !v)}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
+                  subtitlesOn
+                    ? "border-[#ff4d94] bg-[#ff4d94]/40 text-white"
+                    : "border-white/20 bg-black/50 text-white/60"
+                }`}
+                title="Live Translated Subtitles"
+              >
+                <Captions className="h-4.5 w-4.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setFacingMode((m) => (m === "user" ? "environment" : "user"))
+                }
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md"
+                title="Switch Camera"
+              >
+                <SwitchCamera className="h-4.5 w-4.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMirror((v) => !v)}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md"
+                title="Mirror Flip"
+              >
+                <FlipHorizontal2 className="h-4.5 w-4.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleMic}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
+                  micOn
+                    ? "border-white/20 bg-black/50 text-white"
+                    : "border-rose-500 bg-rose-600/70 text-white"
+                }`}
+                title="Toggle Mic"
+              >
+                {micOn ? (
+                  <Mic className="h-4.5 w-4.5" />
+                ) : (
+                  <MicOff className="h-4.5 w-4.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleVideo}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
+                  videoOn
+                    ? "border-white/20 bg-black/50 text-white"
+                    : "border-rose-500 bg-rose-600/70 text-white"
+                }`}
+                title="Toggle Video"
+              >
+                {videoOn ? (
+                  <Video className="h-4.5 w-4.5" />
+                ) : (
+                  <VideoOff className="h-4.5 w-4.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={takeBeautySnapshot}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md"
+                title="Snapshot"
+              >
+                <Camera className="h-4.5 w-4.5" />
+              </button>
+            </div>
+
+            {/* BOTTOM TIKTOK LIVE EXPANDED FLOATING CHAT & SUBTITLE OVERLAY */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[48%] bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+
+            <div className="absolute inset-x-3 bottom-3 z-20 flex flex-col gap-2">
+              {/* Collapsible Beauty Sliders */}
+              {showSliders && (
+                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#ffb6d9]/25 bg-black/75 p-3 text-[11px] backdrop-blur-xl">
+                  <label className="flex flex-col gap-1">
+                    <span className="flex justify-between text-[#ffd6e9]">
+                      <span>หน้าเนียน</span>
+                      <span>{skinSmooth}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={skinSmooth}
+                      onChange={(e) => setSkinSmooth(Number(e.target.value))}
+                      className="accent-[#ff4d94]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="flex justify-between text-[#ffd6e9]">
+                      <span>ผิวใส</span>
+                      <span>{glowBright}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={glowBright}
+                      onChange={(e) => setGlowBright(Number(e.target.value))}
+                      className="accent-[#ff4d94]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="flex justify-between text-[#ffd6e9]">
+                      <span>ชมพู</span>
+                      <span>{pinkTint}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={pinkTint}
+                      onChange={(e) => setPinkTint(Number(e.target.value))}
+                      className="accent-[#ff4d94]"
+                    />
+                  </label>
                 </div>
-              ) : (
-                <>
-                  <canvas
-                    ref={beautyCanvasRef}
-                    className={`h-full w-full object-cover ${
-                      videoOn ? "opacity-100" : "opacity-0"
-                    }`}
-                  />
-                  {!cameraReady && (
-                    <div className="absolute inset-0 flex items-center justify-center text-xs text-[#ffb6d9]">
-                      Starting Beauty Camera...
-                    </div>
-                  )}
-                </>
               )}
 
-              {/* Remote Participant PIP Video (when WebRTC peer connects) */}
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                playsInline
-                className="pointer-events-none absolute top-3 right-3 h-28 w-20 rounded-2xl border border-[#ffb6d9]/40 bg-[#09090d]/80 object-cover opacity-0 data-[active=true]:opacity-100"
-                data-active={callState === "active"}
-              />
+              {/* Expanded Scrolling TikTok LIVE-style Chat & Live Voice Subtitles Feed */}
+              {subtitlesOn && (
+                <div
+                  ref={chatFeedRef}
+                  className="mr-12 flex max-h-[28dvh] flex-col gap-1.5 overflow-y-auto pr-1"
+                >
+                  {subtitles.length === 0 && !interimText && (
+                    <div className="inline-flex w-fit items-center gap-1.5 rounded-2xl bg-black/45 px-3 py-1.5 text-xs text-[#ffd6e9] backdrop-blur-md">
+                      <Sparkles className="h-3.5 w-3.5 text-[#ff4d94]" />
+                      <span>
+                        พูดใส่ไมค์หรือพิมพ์ด้านล่าง — แปลซับสด {speakerLang.toUpperCase()} →{" "}
+                        {targetLang.toUpperCase()} ทันที!
+                      </span>
+                    </div>
+                  )}
 
-              {/* Live Speech Listening Badge */}
-              <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/25 bg-[#09090d]/70 px-3 py-1 text-[10px] font-semibold text-[#ffd6e9] backdrop-blur-md">
-                  <Sparkles className="h-3 w-3 text-[#ff4d94]" />
-                  Beauty {skinSmooth}%
-                </span>
-                {subtitlesOn && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/25 px-3 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        speechListening
-                          ? "animate-ping bg-emerald-300"
-                          : "bg-[#ffb6d9]"
-                      }`}
-                    />
-                    CC Live {speakerLang.toUpperCase()} → {targetLang.toUpperCase()}
-                  </span>
-                )}
-              </div>
+                  {subtitles.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="w-fit max-w-[95%] rounded-2xl border border-white/10 bg-black/55 px-3.5 py-2 backdrop-blur-md"
+                    >
+                      <p className="text-xs leading-snug text-white sm:text-sm">
+                        <span className="mr-1.5 font-bold text-[#ff8dbd]">
+                          {sub.speaker === "dolly" ? "VJ Dolly 💕" : fanName}
+                        </span>
+                        <span className="font-semibold">
+                          {sub.translatedText}
+                        </span>
+                      </p>
+                      {sub.originalText !== sub.translatedText && (
+                        <p className="mt-0.5 text-[10px] text-white/65">
+                          {sub.originalText}
+                        </p>
+                      )}
+                    </div>
+                  ))}
 
-              {/* REAL-TIME TRANSLATED LIVE SUBTITLE OVERLAY */}
-              {subtitlesOn && (latestSub || interimText) && (
-                <div className="pointer-events-none absolute inset-x-3 bottom-3 space-y-1.5">
                   {interimText && (
-                    <div className="rounded-xl bg-[#09090d]/70 px-3 py-1.5 text-center text-xs text-[#ffd6e9] backdrop-blur-md">
+                    <div className="w-fit rounded-2xl bg-[#ff4d94]/35 px-3 py-1.5 text-xs text-white backdrop-blur-md">
                       🎙️ {interimText}...
                     </div>
                   )}
-                  {latestSub && (
-                    <div className="rounded-2xl border border-[#ff4d94]/40 bg-[#09090d]/82 px-4 py-2.5 text-center shadow-xl backdrop-blur-lg">
-                      <p className="text-sm font-bold text-[#fff5f9] sm:text-base">
-                        {latestSub.translatedText}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#cbb6c2]">
-                        {latestSub.speaker === "dolly" ? "VJ Dolly" : fanName}:{" "}
-                        {latestSub.originalText}
-                      </p>
-                    </div>
-                  )}
                 </div>
               )}
-            </div>
 
-            {/* Quick Manual Voice-Caption Input (works on every device including iOS Safari!) */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!quickSay.trim()) return;
-                void publishSubtitle(quickSay);
-                setQuickSay("");
-              }}
-              className="mt-3 flex w-full max-w-lg items-center gap-2"
-            >
-              <input
-                type="text"
-                value={quickSay}
-                onChange={(e) => setQuickSay(e.target.value)}
-                placeholder={
-                  role === "dolly"
-                    ? "พิมพ์ซับแปลสด (ไทย → ภาษาแฟนคลับ)..."
-                    : "Speak into mic or type live translated caption..."
-                }
-                className="flex-1 rounded-full border border-[#ffb6d9]/20 bg-[#14101c] px-4 py-2 text-xs text-white placeholder-[#8e7a86] focus:border-[#ff4d94] focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff4d94] text-white"
-                aria-label="Send live subtitle"
-              >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
-
-            {/* Collapsible Beauty Sliders */}
-            {showSliders && (
-              <div className="mt-3 grid w-full max-w-lg grid-cols-3 gap-2.5 rounded-2xl border border-[#ffb6d9]/16 bg-[#14101c]/90 p-3 text-[11px]">
-                <label className="flex flex-col gap-1">
-                  <span className="flex justify-between text-[#ffd6e9]">
-                    <span>หน้าเนียน</span>
-                    <span>{skinSmooth}%</span>
-                  </span>
+              {/* Bottom TikTok-Style Chat Input + 1-Tap Call / End Button */}
+              <div className="flex items-center gap-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!quickSay.trim()) return;
+                    void publishSubtitle(quickSay);
+                    setQuickSay("");
+                  }}
+                  className="flex flex-1 items-center gap-1.5 rounded-full border border-white/20 bg-black/55 px-3 py-1.5 backdrop-blur-xl"
+                >
                   <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={skinSmooth}
-                    onChange={(e) => setSkinSmooth(Number(e.target.value))}
-                    className="accent-[#ff4d94]"
+                    type="text"
+                    value={quickSay}
+                    onChange={(e) => setQuickSay(e.target.value)}
+                    placeholder={
+                      role === "dolly"
+                        ? "พิมพ์คุย / แปลซับสดให้แฟน..."
+                        : "Add comment / live translated subtitle..."
+                    }
+                    className="w-full bg-transparent px-1 text-xs text-white placeholder-white/60 focus:outline-none"
                   />
-                </label>
+                  <button
+                    type="submit"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ff4d94] text-white"
+                    aria-label="Send live chat"
+                  >
+                    <Send className="h-3 w-3" />
+                  </button>
+                </form>
 
-                <label className="flex flex-col gap-1">
-                  <span className="flex justify-between text-[#ffd6e9]">
-                    <span>ผิวใสสว่าง</span>
-                    <span>{glowBright}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={glowBright}
-                    onChange={(e) => setGlowBright(Number(e.target.value))}
-                    className="accent-[#ff4d94]"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="flex justify-between text-[#ffd6e9]">
-                    <span>โทนชมพู</span>
-                    <span>{pinkTint}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={pinkTint}
-                    onChange={(e) => setPinkTint(Number(e.target.value))}
-                    className="accent-[#ff4d94]"
-                  />
-                </label>
+                {callState === "preview" || callState === "ended" ? (
+                  <button
+                    id="start-video-call-btn"
+                    type="button"
+                    onClick={() => void startOrAcceptVideoCall()}
+                    className="btn-dolly-primary inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold"
+                  >
+                    <PhoneCall className="h-3.5 w-3.5" />
+                    <span>{role === "dolly" ? "รับสาย" : "โทรหา Dolly"}</span>
+                  </button>
+                ) : (
+                  <button
+                    id="end-video-call-btn"
+                    type="button"
+                    onClick={() => void endCall()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2.5 text-xs font-bold text-white"
+                  >
+                    <PhoneOff className="h-3.5 w-3.5" />
+                    <span>วางสาย</span>
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-
-          {/* Bottom Call Control Dock */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-[#ffb6d9]/14 bg-[#0d0a12]/95 px-4 py-3.5">
-            <button
-              type="button"
-              onClick={toggleMic}
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
-                micOn
-                  ? "border-[#ffb6d9]/22 bg-[#1a1424] text-white"
-                  : "border-rose-500 bg-rose-500/25 text-rose-200"
-              }`}
-              title="Toggle Microphone"
-            >
-              {micOn ? <Mic className="h-4.5 w-4.5" /> : <MicOff className="h-4.5 w-4.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleVideo}
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
-                videoOn
-                  ? "border-[#ffb6d9]/22 bg-[#1a1424] text-white"
-                  : "border-rose-500 bg-rose-500/25 text-rose-200"
-              }`}
-              title="Toggle Camera"
-            >
-              {videoOn ? (
-                <Video className="h-4.5 w-4.5" />
-              ) : (
-                <VideoOff className="h-4.5 w-4.5" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setFacingMode((m) => (m === "user" ? "environment" : "user"))
-              }
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ffb6d9]/22 bg-[#1a1424] text-white"
-              title="Switch Camera"
-            >
-              <SwitchCamera className="h-4.5 w-4.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMirror((v) => !v)}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ffb6d9]/22 bg-[#1a1424] text-white"
-              title="Mirror Flip"
-            >
-              <FlipHorizontal2 className="h-4.5 w-4.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSubtitlesOn((v) => !v)}
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
-                subtitlesOn
-                  ? "border-[#ff4d94] bg-[#ff4d94]/25 text-[#ffd6e9]"
-                  : "border-[#ffb6d9]/22 bg-[#1a1424] text-[#9e8a96]"
-              }`}
-              title="Live Translated Subtitles"
-            >
-              <Captions className="h-4.5 w-4.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSliders((v) => !v)}
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors ${
-                showSliders
-                  ? "border-[#ff4d94] bg-[#ff4d94]/25 text-[#ffd6e9]"
-                  : "border-[#ffb6d9]/22 bg-[#1a1424] text-[#9e8a96]"
-              }`}
-              title="Beauty Sliders"
-            >
-              <SlidersHorizontal className="h-4.5 w-4.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={takeBeautySnapshot}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ffb6d9]/22 bg-[#1a1424] text-white"
-              title="Take Beauty Snapshot"
-            >
-              <Camera className="h-4.5 w-4.5" />
-            </button>
-
-            {callState === "preview" || callState === "ended" ? (
-              <button
-                id="start-video-call-btn"
-                type="button"
-                onClick={() => void startOrAcceptVideoCall()}
-                className="btn-dolly-primary inline-flex items-center gap-2 rounded-full px-5 py-3 text-xs font-bold"
-              >
-                <PhoneCall className="h-4 w-4" />
-                <span>
-                  {role === "dolly" ? "Accept & Connect" : "Call VJ Dolly"}
-                </span>
-              </button>
-            ) : (
-              <button
-                id="end-video-call-btn"
-                type="button"
-                onClick={() => void endCall()}
-                className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-xs font-bold text-white hover:bg-rose-500"
-              >
-                <PhoneOff className="h-4 w-4" />
-                <span>End Call</span>
-              </button>
-            )}
+            </div>
           </div>
         </motion.div>
       )}

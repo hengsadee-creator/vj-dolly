@@ -177,8 +177,8 @@ export function FanDirectChatView() {
   };
 
   return (
-    <div className="mx-auto flex min-h-[calc(100dvh-7rem)] w-full max-w-4xl flex-col px-3 pt-24 pb-24 sm:px-6 sm:pt-28 md:pb-8">
-      <div className="glass-dolly flex flex-1 flex-col overflow-hidden rounded-[30px]">
+    <div className="mx-auto flex h-[calc(100dvh-5.2rem)] w-full max-w-5xl flex-col px-0 pt-18 pb-16 sm:h-[calc(100dvh-4.5rem)] sm:px-4 sm:pt-22 lg:pb-4">
+      <div className="glass-dolly flex flex-1 flex-col overflow-hidden rounded-none border-x-0 sm:rounded-[30px] sm:border-x">
         {/* Messenger Top Header (1-on-1 with VJ Dolly ONLY) */}
         <div className="flex items-center justify-between gap-3 border-b border-[#ffb6d9]/14 bg-[#14101c]/90 px-4 py-3.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
