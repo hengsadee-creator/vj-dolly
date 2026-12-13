@@ -1,4 +1,4 @@
-const CACHE_NAME = "vj-dolly-pwa-v2";
+const CACHE_NAME = "vj-dolly-pwa-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -51,13 +51,14 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Background Web Push -> wakes phone with 1-tap "Join LIVE Now" action straight to TikTok LIVE
+// Background Web Push -> wakes phone with 1-tap action straight to LIVE / Chat / Custom Announcement URL
 self.addEventListener("push", (event) => {
   let payload = {
     title: "🔴 VJ Dolly LIVE Now! 💕",
     body: "Dolly (@naomimouymumu) is LIVE on TikTok — tap to jump straight in!",
     url: "https://www.tiktok.com/@naomimouymumu/live",
     tag: "vj-dolly-live-alert",
+    actionTitle: "🔴 Join LIVE Now",
   };
   try {
     if (event.data) {
@@ -81,8 +82,8 @@ self.addEventListener("push", (event) => {
       requireInteraction: true,
       actions: [
         {
-          action: "join_live",
-          title: "🔴 Join LIVE Now",
+          action: "open_target",
+          title: payload.actionTitle || "✨ เปิดดูเลย",
         },
       ],
       data: { url: payload.url },

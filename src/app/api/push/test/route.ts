@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { PushSubscription } from "web-push";
 import type { SupportedLang } from "@/i18n/types";
-import { sendSinglePush } from "@/lib/web-push";
+import { sendCustomSinglePush, sendSinglePush } from "@/lib/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -11,13 +11,27 @@ export async function POST(req: NextRequest) {
       subscription?: PushSubscription;
       channel?: "dolly" | "room";
       lang?: SupportedLang;
+      title?: string;
+      body?: string;
+      url?: string;
     };
 
     if (!body.subscription?.endpoint) {
       return NextResponse.json(
-        { error: "Missing PushSubscription" },
+        { ok: false, error: "Missing PushSubscription" },
         { status: 400 }
       );
+    }
+
+    if (body.title && body.body) {
+      const customResult = await sendCustomSinglePush(body.subscription, {
+        title: body.title,
+        body: body.body,
+        url: body.url || "https://vj-dolly.vercel.app",
+      });
+      return NextResponse.json(customResult, {
+        status: customResult.ok ? 200 : 400,
+      });
     }
 
     const result = await sendSinglePush(

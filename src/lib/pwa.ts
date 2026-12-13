@@ -274,6 +274,45 @@ export async function sendServerTestPush(
   }
 }
 
+export async function sendCustomServerTestPush(options: {
+  title: string;
+  body: string;
+  url: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return { ok: false, error: "เบราว์เซอร์นี้ไม่รองรับ Service Worker Push" };
+  }
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+  try {
+    await registerPwaServiceWorker();
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      return {
+        ok: false,
+        error: "ยังไม่ได้ลงทะเบียนรับแจ้งเตือนบนเครื่องนี้ กรุณากดเปิดรับแจ้งเตือนก่อน",
+      };
+    }
+    const res = await fetch(`${apiBase}/api/push/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        title: options.title,
+        body: options.body,
+        url: options.url,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    return { ok: Boolean(res.ok && data.ok), error: data.error };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "ส่งแจ้งเตือนทดสอบไม่สำเร็จ",
+    };
+  }
+}
+
 export async function sendDeviceLiveNotification(options: {
   title: string;
   body: string;

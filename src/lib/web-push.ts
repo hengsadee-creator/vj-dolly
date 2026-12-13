@@ -170,3 +170,97 @@ export async function sendFanPersonalPush(options: {
 
   return { sent, failed };
 }
+
+/**
+ * Sends a custom Web Push notification to a single device subscription (used for Admin live self-test).
+ */
+export async function sendCustomSinglePush(
+  subscription: StoredFanSubscription["subscription"],
+  payload: {
+    title: string;
+    body: string;
+    url: string;
+    tag?: string;
+    actionTitle?: string;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  if (!initWebPush()) {
+    return { ok: false, error: "VAPID keys are not configured on server" };
+  }
+
+  try {
+    await webpush.sendNotification(
+      subscription,
+      JSON.stringify({
+        title: payload.title.slice(0, 120),
+        body: payload.body.slice(0, 260),
+        url: payload.url,
+        tag: payload.tag ?? `vj-dolly-custom-${Date.now()}`,
+        actionTitle: payload.actionTitle ?? "✨ เปิดดูเลย",
+      }),
+      { TTL: 900, urgency: "high" }
+    );
+    return { ok: true };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Push delivery failed",
+    };
+  }
+}
+
+/**
+ * Broadcasts a custom announcement written by VJ Dolly in /admin to EVERY subscribed fan phone.
+ */
+export async function broadcastCustomNotification(options: {
+  title: string;
+  body: string;
+  url: string;
+}): Promise<PushBroadcastResult & { total: number }> {
+  if (!initWebPush()) {
+    return { sent: 0, failed: 0, removedExpired: 0, total: 0, configured: false };
+  }
+
+  const allSubs = await listFanSubscriptions();
+  const payloadJson = JSON.stringify({
+    title: options.title.trim().slice(0, 120) || "💕 ประกาศจาก VJ Dolly",
+    body: options.body.trim().slice(0, 260),
+    url: options.url.trim() || "https://vj-dolly.vercel.app",
+    tag: `vj-dolly-announce-${Date.now()}`,
+    actionTitle: "✨ เปิดอ่านเลย",
+  });
+
+  let sent = 0;
+  let failed = 0;
+  let removedExpired = 0;
+
+  await Promise.all(
+    allSubs.map(async (sub) => {
+      try {
+        await webpush.sendNotification(sub.subscription, payloadJson, {
+          TTL: 3600,
+          urgency: "high",
+        });
+        sent += 1;
+      } catch (err: unknown) {
+        failed += 1;
+        const statusCode =
+          typeof err === "object" && err !== null && "statusCode" in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          await removeFanSubscription(sub.endpoint);
+          removedExpired += 1;
+        }
+      }
+    })
+  );
+
+  return {
+    sent,
+    failed,
+    removedExpired,
+    total: allSubs.length,
+    configured: true,
+  };
+}

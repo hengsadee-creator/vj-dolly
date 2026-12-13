@@ -6,7 +6,10 @@ import {
 } from "@/lib/chat-store";
 import { listFanSubscriptions } from "@/lib/push-store";
 import { countRegisteredAccounts } from "@/lib/user-accounts";
-import { broadcastLiveNotification } from "@/lib/web-push";
+import {
+  broadcastCustomNotification,
+  broadcastLiveNotification,
+} from "@/lib/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -44,17 +47,35 @@ export async function POST(req: NextRequest) {
       liveOverride?: "auto" | "live_dolly" | "live_room" | "offline";
       announcement?: string;
       broadcastChannel?: "dolly" | "room";
+      customBroadcast?: {
+        title?: string;
+        body?: string;
+        url?: string;
+      };
     };
 
     let broadcastResult = null;
-    if (body.broadcastChannel) {
+    if (body.customBroadcast?.body?.trim()) {
+      broadcastResult = await broadcastCustomNotification({
+        title: body.customBroadcast.title?.trim() || "💕 ประกาศจาก VJ Dolly",
+        body: body.customBroadcast.body.trim(),
+        url: body.customBroadcast.url?.trim() || "https://vj-dolly.vercel.app",
+      });
+    } else if (body.broadcastChannel) {
       broadcastResult = await broadcastLiveNotification(body.broadcastChannel);
     }
+
+    const announcementToSave =
+      body.announcement !== undefined
+        ? body.announcement
+        : body.customBroadcast?.body?.trim()
+          ? `${body.customBroadcast.title?.trim() || "💕 ประกาศจาก VJ Dolly"}: ${body.customBroadcast.body.trim()}`
+          : undefined;
 
     const updated = await updateAdminSettings({
       adminPin: body.newPin,
       liveOverride: body.liveOverride,
-      announcement: body.announcement,
+      announcement: announcementToSave,
     });
 
     return NextResponse.json({

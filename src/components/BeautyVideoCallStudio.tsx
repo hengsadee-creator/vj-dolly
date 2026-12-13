@@ -407,6 +407,7 @@ export function BeautyVideoCallStudio({
   const appliedIceRef = useRef<Set<string>>(new Set());
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const [remoteConnected, setRemoteConnected] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [swapPip, setSwapPip] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState<string>("พร้อมโทร");
 
@@ -456,7 +457,7 @@ export function BeautyVideoCallStudio({
         } else if (sess.status === "ended") {
           setCallState("ended");
           setRemoteConnected(false);
-          setConnectionLabel("วางสายแล้ว");
+          setConnectionLabel("อีกฝั่งวางสายแล้ว");
         }
 
         // Apply remote Trickle ICE candidates once remote description is set
@@ -487,7 +488,7 @@ export function BeautyVideoCallStudio({
     };
 
     const initId = window.setTimeout(() => void pollCall(), 200);
-    const id = window.setInterval(() => void pollCall(), 1500);
+    const id = window.setInterval(() => void pollCall(), 1200);
     return () => {
       active = false;
       window.clearTimeout(initId);
@@ -529,7 +530,7 @@ export function BeautyVideoCallStudio({
       const timer = window.setTimeout(() => {
         pc.removeEventListener("icegatheringstatechange", onChange);
         resolve();
-      }, 1600);
+      }, 1800);
       const onChange = () => {
         if (pc.iceGatheringState === "complete") {
           window.clearTimeout(timer);
@@ -540,9 +541,25 @@ export function BeautyVideoCallStudio({
       pc.addEventListener("icegatheringstatechange", onChange);
     });
 
+  const handleUnmuteRemote = () => {
+    if (!remoteVideoRef.current) return;
+    remoteVideoRef.current.muted = false;
+    void remoteVideoRef.current
+      .play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => {});
+  };
+
   const startOrAcceptVideoCall = async () => {
     appliedIceRef.current.clear();
     setRemoteConnected(false);
+    setAudioBlocked(false);
+
+    // Prime remote <video> element inside the user's click gesture for iOS Safari audio unlock
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = false;
+      remoteVideoRef.current.playsInline = true;
+    }
 
     if (pcRef.current) {
       pcRef.current.close();
@@ -556,16 +573,47 @@ export function BeautyVideoCallStudio({
           { urls: "stun:stun1.l.google.com:19302" },
           { urls: "stun:stun2.l.google.com:19302" },
           { urls: "stun:stun.cloudflare.com:3478" },
+          {
+            urls: "turn:openrelay.metered.ca:80",
+            username: "openrelayproject",
+            credential: "openrelayproject",
+          },
+          {
+            urls: "turn:openrelay.metered.ca:443",
+            username: "openrelayproject",
+            credential: "openrelayproject",
+          },
+          {
+            urls: "turn:openrelay.metered.ca:443?transport=tcp",
+            username: "openrelayproject",
+            credential: "openrelayproject",
+          },
         ],
-        iceCandidatePoolSize: 4,
+        iceCandidatePoolSize: 6,
       });
       pcRef.current = pc;
 
-      // Capture 30fps Beauty-filtered canvas video + live mic audio
-      const beautyStream = beautyCanvasRef.current?.captureStream(30);
-      beautyStream?.getVideoTracks().forEach((track) => {
-        pc.addTrack(track, beautyStream);
-      });
+      // Capture 30fps Beauty-filtered canvas video; fall back cleanly to raw camera track on older Safari
+      let addedVideo = false;
+      try {
+        const canvas = beautyCanvasRef.current;
+        if (canvas && canvas.width > 0 && typeof canvas.captureStream === "function") {
+          const beautyStream = canvas.captureStream(30);
+          beautyStream.getVideoTracks().forEach((track) => {
+            pc.addTrack(track, beautyStream);
+            addedVideo = true;
+          });
+        }
+      } catch {
+        addedVideo = false;
+      }
+
+      if (!addedVideo && streamRef.current) {
+        streamRef.current.getVideoTracks().forEach((track) => {
+          pc.addTrack(track, streamRef.current!);
+        });
+      }
+
       streamRef.current?.getAudioTracks().forEach((track) => {
         pc.addTrack(track, streamRef.current!);
       });
@@ -581,7 +629,9 @@ export function BeautyVideoCallStudio({
         }
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = streamToPlay;
-          void remoteVideoRef.current.play().catch(() => {});
+          void remoteVideoRef.current.play().catch(() => {
+            setAudioBlocked(true);
+          });
         }
         setRemoteConnected(true);
         setCallState("active");
@@ -727,6 +777,7 @@ export function BeautyVideoCallStudio({
   const endCall = async () => {
     setCallState("ended");
     setRemoteConnected(false);
+    setAudioBlocked(false);
     setConnectionLabel("วางสายแล้ว");
     if (pcRef.current) {
       pcRef.current.close();
@@ -815,6 +866,17 @@ export function BeautyVideoCallStudio({
                   : "pointer-events-none absolute h-1 w-1 opacity-0"
               }
             />
+
+            {/* iOS/Mobile Autoplay Unmute Fallback Pill */}
+            {audioBlocked && remoteConnected && (
+              <button
+                type="button"
+                onClick={handleUnmuteRemote}
+                className="btn-dolly-primary absolute top-18 left-1/2 z-30 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-extrabold shadow-xl"
+              >
+                🔊 แตะเพื่อเปิดเสียงอีกฝั่ง
+              </button>
+            )}
 
             {/* TOP TIKTOK-STYLE LIVE PILL BAR */}
             <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
@@ -1087,11 +1149,18 @@ export function BeautyVideoCallStudio({
                   <button
                     id="start-video-call-btn"
                     type="button"
+                    disabled={!cameraReady && !cameraError}
                     onClick={() => void startOrAcceptVideoCall()}
-                    className="btn-dolly-primary inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold"
+                    className="btn-dolly-primary inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold disabled:opacity-50"
                   >
                     <PhoneCall className="h-3.5 w-3.5" />
-                    <span>{role === "dolly" ? "รับสาย" : "โทรหา Dolly"}</span>
+                    <span>
+                      {!cameraReady && !cameraError
+                        ? "กำลังเปิดกล้อง..."
+                        : role === "dolly"
+                          ? "โทร / รับสาย"
+                          : "โทรหา / รับสาย Dolly"}
+                    </span>
                   </button>
                 ) : (
                   <button
