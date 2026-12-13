@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/session";
+import { toSessionUser, upsertOAuthFanAccount } from "@/lib/user-accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +39,9 @@ export async function POST(req: NextRequest) {
     }
 
     const info = (await verifyRes.json()) as GoogleTokenInfo;
-    const expectedClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+    const expectedClientId =
+      process.env.GOOGLE_CLIENT_ID?.trim() ||
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim();
     if (expectedClientId && info.aud !== expectedClientId) {
       return NextResponse.json(
         { error: "Google token audience mismatch" },
@@ -52,15 +56,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({
+    const account = await upsertOAuthFanAccount({
+      provider: "google",
+      identifier: info.email,
+      name: info.name ?? info.email.split("@")[0],
+      picture: info.picture,
+    });
+    const sessionUser = toSessionUser(account);
+
+    const res = NextResponse.json({
       ok: true,
       user: {
+        fanId: account.fanId,
         sub: info.sub,
         email: info.email,
-        name: info.name ?? info.email.split("@")[0],
-        picture: info.picture ?? "",
+        name: account.name,
+        picture: account.picture ?? "",
       },
     });
+    res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(sessionUser), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 30,
+    });
+    return res;
   } catch {
     return NextResponse.json(
       { error: "Failed to verify Google Sign-In" },

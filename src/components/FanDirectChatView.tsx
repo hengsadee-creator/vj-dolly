@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ImagePlus,
   Languages,
   Lock,
@@ -48,6 +49,7 @@ export function FanDirectChatView() {
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [showVideoStudio, setShowVideoStudio] = useState(false);
+  const [incomingCallFromDolly, setIncomingCallFromDolly] = useState(false);
   const [showOriginals, setShowOriginals] = useState(true);
 
   const scrollBottomRef = useRef<HTMLDivElement>(null);
@@ -75,6 +77,10 @@ export function FanDirectChatView() {
           // Ignore
         }
       }
+      const sess = data.thread?.callSession;
+      setIncomingCallFromDolly(
+        Boolean(sess && sess.status === "ringing" && sess.initiatedBy === "dolly")
+      );
     } catch {
       // Keep cached messages
     }
@@ -177,20 +183,27 @@ export function FanDirectChatView() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-5.2rem)] w-full max-w-5xl flex-col px-0 pt-18 pb-16 sm:h-[calc(100dvh-4.5rem)] sm:px-4 sm:pt-22 lg:pb-4">
-      <div className="glass-dolly flex flex-1 flex-col overflow-hidden rounded-none border-x-0 sm:rounded-[30px] sm:border-x">
+    <div className="mx-auto flex h-[100dvh] w-full max-w-4xl flex-col sm:p-4">
+      <div className="glass-dolly flex flex-1 flex-col overflow-hidden rounded-none border-0 sm:rounded-[30px] sm:border">
         {/* Messenger Top Header (1-on-1 with VJ Dolly ONLY) */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#ffb6d9]/14 bg-[#14101c]/90 px-4 py-3.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full border-2 border-[#ff4d94]">
+        <div className="flex items-center justify-between gap-2.5 border-b border-[#ffb6d9]/14 bg-[#14101c]/95 px-3 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              href="/"
+              aria-label={isThai ? "กลับหน้าแรก" : "Back to home"}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#ffb6d9]/18 bg-[#1a1424] text-[#ffd6e9] transition-colors hover:border-[#ff4d94] hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[#ff4d94]">
               <Image
                 src={PROFILE_CONFIG.heroAssets.avatar}
                 alt="VJ Dolly"
                 fill
-                sizes="44px"
+                sizes="40px"
                 className="object-cover object-top"
               />
-              <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[#14101c] bg-emerald-400" />
+              <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#14101c] bg-emerald-400" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -251,6 +264,28 @@ export function FanDirectChatView() {
             ? "ห้องแชทนี้เชื่อมต่อตรงกับ VJ Dolly เท่านั้น — แฟนคลับคนอื่นจะมองไม่เห็นคุณ และข้อความจะถูกแปลภาษาให้อัตโนมัติ"
             : "Strictly private 1-on-1 with VJ Dolly — no other users can see you or message you. Messages auto-translate between your language and Thai!"}
         </div>
+
+        {/* Pulsing Incoming Video Call Banner from VJ Dolly */}
+        {incomingCallFromDolly && !showVideoStudio && (
+          <div className="flex items-center justify-between gap-3 border-b border-[#ff4d94]/50 bg-gradient-to-r from-[#ff2e88]/35 via-[#ff4d94]/25 to-[#ff2e88]/35 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-3 w-3 animate-ping rounded-full bg-[#ff4d94]" />
+              <p className="text-xs font-bold text-white sm:text-sm">
+                {isThai
+                  ? "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ!"
+                  : "📞 VJ Dolly is calling you on Video Call!"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowVideoStudio(true)}
+              className="btn-dolly-primary inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <Video className="h-3.5 w-3.5" />
+              <span>{isThai ? "รับสายเลย" : "Answer Call"}</span>
+            </button>
+          </div>
+        )}
 
         {/* Messages Feed */}
         <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-5 sm:px-6">
@@ -356,7 +391,7 @@ export function FanDirectChatView() {
         </div>
 
         {/* Quick Emoji Bar + Composer */}
-        <div className="border-t border-[#ffb6d9]/14 bg-[#120e1a]/95 p-3 sm:p-4">
+        <div className="border-t border-[#ffb6d9]/14 bg-[#120e1a]/95 px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:p-4">
           <div className="mb-2 flex items-center gap-1.5 overflow-x-auto">
             {QUICK_EMOJIS.map((emoji) => (
               <button

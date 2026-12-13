@@ -5,6 +5,7 @@ import { readCloudDoc, writeCloudDoc } from "./cloud-db";
 export interface StoredFanSubscription {
   endpoint: string;
   subscription: PushSubscription;
+  fanId?: string;
   lang: SupportedLang;
   notifyDolly: boolean;
   notifyRoom: boolean;

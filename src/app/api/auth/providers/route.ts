@@ -6,9 +6,16 @@ import { getWhatsAppConfig } from "@/lib/whatsapp";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const googleClientId =
+    process.env.GOOGLE_CLIENT_ID?.trim() ||
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+    "";
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || "";
+
   return NextResponse.json(
     {
-      google: Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim()),
+      google: Boolean(googleClientId),
+      googleOAuth: Boolean(googleClientId && googleClientSecret),
       whatsapp: getWhatsAppConfig().isConfigured,
       wechat: getWeChatConfig().isConfigured,
       webPush: getVapidConfig().isConfigured,

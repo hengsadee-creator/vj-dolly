@@ -34,6 +34,7 @@ export interface LiveCallSubtitle {
 export interface VideoCallSession {
   callId: string;
   fanId: string;
+  initiatedBy?: "fan" | "dolly";
   status: "idle" | "ringing" | "active" | "ended";
   startedAt: string;
   updatedAt: string;

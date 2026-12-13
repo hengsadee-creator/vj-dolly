@@ -112,6 +112,7 @@ export interface BackgroundPushResult {
 export async function subscribeToBackgroundWebPush(options: {
   lang: SupportedLang;
   prefs: AlertPreferences;
+  fanId?: string;
   userEmail?: string;
   userName?: string;
 }): Promise<BackgroundPushResult> {
@@ -156,8 +157,10 @@ export async function subscribeToBackgroundWebPush(options: {
   }
 
   try {
-    const reg =
-      (await registerPwaServiceWorker()) ?? (await navigator.serviceWorker.ready);
+    // CRITICAL: register SW first, then ALWAYS await navigator.serviceWorker.ready
+    // so the worker is guaranteed active before calling pushManager.subscribe()!
+    await registerPwaServiceWorker();
+    const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
       sub = await reg.pushManager.subscribe({
@@ -174,6 +177,7 @@ export async function subscribeToBackgroundWebPush(options: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           subscription: subJson,
+          fanId: options.fanId,
           lang: options.lang,
           notifyDolly: options.prefs.notifyDolly,
           notifyRoom: options.prefs.notifyRoom,

@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, Radio, X } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
@@ -83,6 +84,13 @@ function readAlertPrefs(): AlertPreferences {
 }
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const normalizedPath = pathname?.replace(/\/$/, "") || "/";
+  const isChatRoute =
+    normalizedPath === "/chat" || normalizedPath.endsWith("/chat");
+  const isAdminRoute =
+    normalizedPath === "/admin" || normalizedPath.endsWith("/admin");
+  const hideBottomChrome = isChatRoute || isAdminRoute;
   const { dict } = useLanguage();
   const [liveStatus, setLiveStatus] =
     useState<LiveStatusResponse>(DEFAULT_LIVE_STATUS);
@@ -303,14 +311,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           deferredPrompt={deferredPrompt}
           onTriggerNativeInstall={triggerNativeInstall}
         />
-        <FloatingHeader
-          isLive={liveStatus.isLive}
-          onOpenSettings={openSettings}
-        />
+        {!isChatRoute && (
+          <FloatingHeader
+            isLive={liveStatus.isLive}
+            onOpenSettings={openSettings}
+          />
+        )}
 
-        {/* Sticky Glowing 1-Tap LIVE Takeover Bar (visible on every page when Dolly or TOP-1919 is LIVE) */}
+        {/* Sticky Glowing 1-Tap LIVE Takeover Bar (visible on portal pages when Dolly or TOP-1919 is LIVE) */}
         <AnimatePresence>
-          {liveStatus.isLive && (
+          {!isChatRoute && liveStatus.isLive && (
             <motion.div
               id="global-live-takeover-bar"
               initial={{ opacity: 0, y: -16 }}
@@ -396,7 +406,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
         {/* Floating Quick-Jump LIVE Pill (Bottom-Right when LIVE is active) */}
         <AnimatePresence>
-          {liveStatus.isLive && (
+          {!hideBottomChrome && liveStatus.isLive && (
             <motion.a
               id="floating-quick-live-pill"
               href={
@@ -422,8 +432,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
 
         <main>{children}</main>
-        <Footer />
-        <MobileAppTabBar isLive={liveStatus.isLive} />
+        {!hideBottomChrome && <Footer />}
+        {!hideBottomChrome && <MobileAppTabBar isLive={liveStatus.isLive} />}
       </div>
     </PortalContext.Provider>
   );

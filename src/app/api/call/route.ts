@@ -9,6 +9,7 @@ import {
   type PrivateFanThread,
 } from "@/lib/chat-store";
 import { translateText } from "@/lib/translate";
+import { sendFanPersonalPush } from "@/lib/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +48,7 @@ export async function POST(req: NextRequest) {
     }
 
     const adminPin = req.headers.get("x-dolly-admin-pin");
-    const isAdminAction =
-      body.action === "accept" || body.speaker === "dolly";
+    const isAdminAction = body.speaker === "dolly";
     if (isAdminAction && !(await verifyAdminPin(adminPin))) {
       return NextResponse.json({ error: "Admin PIN required" }, { status: 401 });
     }
@@ -71,9 +71,11 @@ export async function POST(req: NextRequest) {
     };
 
     if (body.action === "request") {
+      const caller = body.speaker === "dolly" ? "dolly" : "fan";
       baseThread.callSession = {
         callId: `call_${crypto.randomBytes(5).toString("hex")}`,
         fanId,
+        initiatedBy: caller,
         status: "ringing",
         startedAt: now,
         updatedAt: now,
@@ -84,6 +86,21 @@ export async function POST(req: NextRequest) {
       };
       baseThread.lastActivityAt = now;
       await savePrivateThread(baseThread);
+
+      // Ring fan's phone in the background if Dolly initiated the Video Call!
+      if (caller === "dolly") {
+        const siteUrl =
+          process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
+          "https://vj-dolly.vercel.app";
+        void sendFanPersonalPush({
+          fanId,
+          title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
+          body: "แตะเพื่อรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย",
+          url: `${siteUrl}/chat`,
+          tag: "vj-dolly-incoming-call",
+        });
+      }
+
       return NextResponse.json({ ok: true, callSession: baseThread.callSession });
     }
 

@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       subscription?: PushSubscription;
+      fanId?: string;
       lang?: string;
       notifyDolly?: boolean;
       notifyRoom?: boolean;
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
     await saveFanSubscription({
       endpoint: sub.endpoint,
       subscription: sub,
+      fanId: body.fanId?.slice(0, 80),
       lang,
       notifyDolly: body.notifyDolly ?? true,
       notifyRoom: body.notifyRoom ?? true,

@@ -27,6 +27,7 @@ export interface FanUserProfile {
 
 export interface ProviderAvailability {
   google: boolean;
+  googleOAuth?: boolean;
   whatsapp: boolean;
   wechat: boolean;
   webPush: boolean;
@@ -215,12 +216,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active && provRes.ok) {
           const prov = (await provRes.json()) as {
             google?: boolean;
+            googleOAuth?: boolean;
             whatsapp?: boolean;
             wechat?: boolean;
             webPush?: boolean;
           };
           setProviders({
             google: Boolean(prov.google),
+            googleOAuth: Boolean(prov.googleOAuth),
             whatsapp: Boolean(prov.whatsapp),
             wechat: Boolean(prov.wechat),
             webPush: Boolean(prov.webPush),

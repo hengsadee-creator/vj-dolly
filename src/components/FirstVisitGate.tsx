@@ -27,6 +27,7 @@ import {
   DEFAULT_ALERT_PREFS,
   downloadDailyLiveCalendarIcs,
   isNotificationSupported,
+  sendServerTestPush,
   subscribeToBackgroundWebPush,
   type BeforeInstallPromptEvent,
   type DevicePlatform,
@@ -62,6 +63,7 @@ export function FirstVisitGate({
   } = useLanguage();
   const {
     user,
+    effectiveFanId,
     isHydrated: authHydrated,
     onboardingCompleted,
     continueAsGuest,
@@ -111,12 +113,16 @@ export function FirstVisitGate({
     const res = await subscribeToBackgroundWebPush({
       lang: selectedLang,
       prefs: DEFAULT_ALERT_PREFS,
+      fanId: effectiveFanId,
       userEmail: user?.email,
       userName: user?.name,
     });
     if (res.permission !== "granted") {
       setPushState("denied");
       return;
+    }
+    if (res.subscribedToServer) {
+      void sendServerTestPush("dolly", selectedLang);
     }
     setPushState(res.subscribedToServer ? "subscribed" : "local_only");
   };

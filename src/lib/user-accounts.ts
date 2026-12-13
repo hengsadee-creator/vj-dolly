@@ -216,6 +216,60 @@ export async function getStoredFanAccountById(
   return key ? db.byKey[key] ?? null : null;
 }
 
+export async function upsertOAuthFanAccount(options: {
+  provider: "google" | "wechat";
+  identifier: string;
+  name: string;
+  picture?: string;
+  lang?: SupportedLang;
+}): Promise<StoredFanAccount> {
+  const normalized = normalizeAccountIdentifier(
+    options.provider,
+    options.identifier
+  );
+  const db = await readCloudDoc<AccountsDb>(ACCOUNTS_DOC_KEY, {
+    byKey: {},
+    byFanId: {},
+  });
+
+  const compositeKey = `${options.provider}:${normalized}`;
+  const now = new Date().toISOString();
+  const existing = db.byKey[compositeKey];
+
+  if (existing) {
+    if (!existing.picture && options.picture) {
+      existing.picture = options.picture;
+    }
+    if (options.lang) existing.lang = options.lang;
+    existing.updatedAt = now;
+    await writeCloudDoc(ACCOUNTS_DOC_KEY, db);
+    return existing;
+  }
+
+  const salt = crypto.randomBytes(16).toString("hex");
+  const randomSecret = crypto.randomBytes(24).toString("hex");
+  const prefix = options.provider === "google" ? "gg" : "wx";
+  const fanId = `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+
+  const created: StoredFanAccount = {
+    fanId,
+    provider: options.provider,
+    identifier: normalized,
+    name: (options.name || normalized.split("@")[0] || "Dolly Fan").slice(0, 48),
+    picture: options.picture,
+    lang: options.lang ?? "th",
+    passwordSalt: salt,
+    passwordHash: hashPassword(randomSecret, salt),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.byKey[compositeKey] = created;
+  db.byFanId[fanId] = compositeKey;
+  await writeCloudDoc(ACCOUNTS_DOC_KEY, db);
+  return created;
+}
+
 export async function countRegisteredAccounts(): Promise<number> {
   const db = await readCloudDoc<AccountsDb>(ACCOUNTS_DOC_KEY, {
     byKey: {},

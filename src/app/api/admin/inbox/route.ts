@@ -9,6 +9,7 @@ import {
   type PrivateChatMessage,
 } from "@/lib/chat-store";
 import { translateText } from "@/lib/translate";
+import { sendFanPersonalPush } from "@/lib/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,17 @@ export async function POST(req: NextRequest) {
     thread.unreadForDolly = 0;
     thread.lastActivityAt = now;
     await savePrivateThread(thread);
+
+    const siteUrl =
+      process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
+      "https://vj-dolly.vercel.app";
+    void sendFanPersonalPush({
+      fanId: thread.fan.fanId,
+      title: "💕 VJ Dolly ตอบกลับแชทคุณแล้ว!",
+      body: (reply.translatedText || reply.originalText).slice(0, 120),
+      url: `${siteUrl}/chat`,
+      tag: "vj-dolly-chat-reply",
+    });
 
     return NextResponse.json({
       ok: true,

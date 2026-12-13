@@ -404,7 +404,13 @@ export function BeautyVideoCallStudio({
     };
   }, [micOn, open, publishSubtitle, speakerLang, subtitlesOn]);
 
-  // Poll remote call signaling & remote live subtitles while ringing/active
+  const appliedIceRef = useRef<Set<string>>(new Set());
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const [remoteConnected, setRemoteConnected] = useState(false);
+  const [swapPip, setSwapPip] = useState(false);
+  const [connectionLabel, setConnectionLabel] = useState<string>("พร้อมโทร");
+
+  // Poll remote call signaling, Trickle ICE candidates & live subtitles while ringing/active
   useEffect(() => {
     if (
       !open ||
@@ -424,26 +430,52 @@ export function BeautyVideoCallStudio({
         const data = (await res.json()) as {
           callSession?: {
             status: "idle" | "ringing" | "active" | "ended";
+            initiatedBy?: "fan" | "dolly";
+            offerSdp?: string;
             answerSdp?: string;
+            fanCandidates?: string[];
+            dollyCandidates?: string[];
             subtitles?: LiveCallSubtitle[];
           } | null;
         };
         const sess = data.callSession;
         if (!sess) return;
 
+        const pc = pcRef.current;
+
         if (sess.status === "active" && callState === "ringing") {
           setCallState("active");
-          if (
-            sess.answerSdp &&
-            pcRef.current &&
-            !pcRef.current.currentRemoteDescription
-          ) {
-            await pcRef.current
-              .setRemoteDescription(JSON.parse(sess.answerSdp))
+          setConnectionLabel("กำลังเชื่อมต่อสัญญาณ...");
+          if (sess.answerSdp && pc && !pc.currentRemoteDescription) {
+            await pc
+              .setRemoteDescription(
+                new RTCSessionDescription(JSON.parse(sess.answerSdp))
+              )
               .catch(() => {});
           }
         } else if (sess.status === "ended") {
           setCallState("ended");
+          setRemoteConnected(false);
+          setConnectionLabel("วางสายแล้ว");
+        }
+
+        // Apply remote Trickle ICE candidates once remote description is set
+        if (pc && pc.remoteDescription) {
+          const remoteCands =
+            role === "dolly"
+              ? (sess.fanCandidates ?? [])
+              : (sess.dollyCandidates ?? []);
+          for (const rawCand of remoteCands) {
+            if (!rawCand || appliedIceRef.current.has(rawCand)) continue;
+            appliedIceRef.current.add(rawCand);
+            try {
+              await pc.addIceCandidate(
+                new RTCIceCandidate(JSON.parse(rawCand))
+              );
+            } catch {
+              // Ignore stale or duplicate candidate
+            }
+          }
         }
 
         if (sess.subtitles && sess.subtitles.length > 0) {
@@ -454,12 +486,14 @@ export function BeautyVideoCallStudio({
       }
     };
 
-    const id = window.setInterval(() => void pollCall(), 2000);
+    const initId = window.setTimeout(() => void pollCall(), 200);
+    const id = window.setInterval(() => void pollCall(), 1500);
     return () => {
       active = false;
+      window.clearTimeout(initId);
       window.clearInterval(id);
     };
-  }, [apiBase, callState, fanId, hasBackend, open]);
+  }, [apiBase, callState, fanId, hasBackend, open, role]);
 
   const toggleMic = () => {
     const next = !micOn;
@@ -486,15 +520,48 @@ export function BeautyVideoCallStudio({
     link.click();
   };
 
+  const waitForInitialIceGathering = (pc: RTCPeerConnection) =>
+    new Promise<void>((resolve) => {
+      if (pc.iceGatheringState === "complete") {
+        resolve();
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        pc.removeEventListener("icegatheringstatechange", onChange);
+        resolve();
+      }, 1600);
+      const onChange = () => {
+        if (pc.iceGatheringState === "complete") {
+          window.clearTimeout(timer);
+          pc.removeEventListener("icegatheringstatechange", onChange);
+          resolve();
+        }
+      };
+      pc.addEventListener("icegatheringstatechange", onChange);
+    });
+
   const startOrAcceptVideoCall = async () => {
-    setCallState(role === "dolly" ? "active" : "ringing");
+    appliedIceRef.current.clear();
+    setRemoteConnected(false);
+
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
 
     try {
       const pc = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:stun2.l.google.com:19302" },
+          { urls: "stun:stun.cloudflare.com:3478" },
+        ],
+        iceCandidatePoolSize: 4,
       });
       pcRef.current = pc;
 
+      // Capture 30fps Beauty-filtered canvas video + live mic audio
       const beautyStream = beautyCanvasRef.current?.captureStream(30);
       beautyStream?.getVideoTracks().forEach((track) => {
         pc.addTrack(track, beautyStream);
@@ -503,45 +570,111 @@ export function BeautyVideoCallStudio({
         pc.addTrack(track, streamRef.current!);
       });
 
+      // Assemble incoming remote peer stream reliably across Chrome/Safari/iOS
+      const remoteMedia = new MediaStream();
+      remoteStreamRef.current = remoteMedia;
+
       pc.ontrack = (ev) => {
-        if (remoteVideoRef.current && ev.streams[0]) {
-          remoteVideoRef.current.srcObject = ev.streams[0];
+        const streamToPlay = ev.streams?.[0] ?? remoteMedia;
+        if (!ev.streams?.[0] && ev.track) {
+          remoteMedia.addTrack(ev.track);
+        }
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = streamToPlay;
+          void remoteVideoRef.current.play().catch(() => {});
+        }
+        setRemoteConnected(true);
+        setCallState("active");
+        setConnectionLabel("เชื่อมต่อแล้ว 🟢 HD");
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") {
+          setRemoteConnected(true);
+          setCallState("active");
+          setConnectionLabel("เชื่อมต่อแล้ว 🟢 HD");
+        } else if (pc.connectionState === "connecting") {
+          setConnectionLabel("กำลังเชื่อมต่อสัญญาณ...");
+        } else if (
+          pc.connectionState === "disconnected" ||
+          pc.connectionState === "failed"
+        ) {
+          setConnectionLabel("สัญญาณอ่อน • กำลังเชื่อมต่อใหม่...");
         }
       };
 
-      if (!hasBackend) return;
-
-      if (role === "fan") {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await fetch(`${apiBase}/api/call`, {
+      // Send Trickle ICE candidates to Cloud DB signaling route
+      pc.onicecandidate = (ev) => {
+        if (!ev.candidate || !hasBackend) return;
+        void fetch(`${apiBase}/api/call`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+          },
           body: JSON.stringify({
-            action: "request",
+            action: "ice",
             fanId,
-            fanName,
-            fanLang,
-            sdp: JSON.stringify(offer),
+            speaker: role,
+            candidate: JSON.stringify(ev.candidate.toJSON()),
           }),
-        });
-      } else {
-        const callRes = await fetch(
-          `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
-          { cache: "no-store" }
+        }).catch(() => {});
+      };
+
+      if (!hasBackend) {
+        setCallState("active");
+        setConnectionLabel("โหมดทดสอบกล้อง Beauty");
+        return;
+      }
+
+      // Check whether the other party is already ringing us!
+      const checkRes = await fetch(
+        `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
+        { cache: "no-store" }
+      );
+      const checkData = (await checkRes.json()) as {
+        callSession?: {
+          status?: string;
+          initiatedBy?: "fan" | "dolly";
+          offerSdp?: string;
+          fanCandidates?: string[];
+          dollyCandidates?: string[];
+        } | null;
+      };
+      const incoming = checkData.callSession;
+      const isIncomingFromPeer = Boolean(
+        incoming &&
+          incoming.status === "ringing" &&
+          incoming.offerSdp &&
+          ((role === "dolly" && incoming.initiatedBy !== "dolly") ||
+            (role === "fan" && incoming.initiatedBy === "dolly"))
+      );
+
+      if (isIncomingFromPeer && incoming?.offerSdp) {
+        // ANSWER incoming peer offer
+        setCallState("active");
+        setConnectionLabel("กำลังรับสาย...");
+        await pc.setRemoteDescription(
+          new RTCSessionDescription(JSON.parse(incoming.offerSdp))
         );
-        const callData = (await callRes.json()) as {
-          callSession?: { offerSdp?: string } | null;
-        };
-        let answerSdp: string | undefined;
-        if (callData.callSession?.offerSdp) {
-          await pc.setRemoteDescription(
-            JSON.parse(callData.callSession.offerSdp)
-          );
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          answerSdp = JSON.stringify(answer);
+
+        // Apply any ICE candidates already gathered by caller
+        const initialPeerCands =
+          role === "dolly"
+            ? (incoming.fanCandidates ?? [])
+            : (incoming.dollyCandidates ?? []);
+        for (const c of initialPeerCands) {
+          if (!c || appliedIceRef.current.has(c)) continue;
+          appliedIceRef.current.add(c);
+          await pc
+            .addIceCandidate(new RTCIceCandidate(JSON.parse(c)))
+            .catch(() => {});
         }
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await waitForInitialIceGathering(pc);
+
         await fetch(`${apiBase}/api/call`, {
           method: "POST",
           headers: {
@@ -551,17 +684,54 @@ export function BeautyVideoCallStudio({
           body: JSON.stringify({
             action: "accept",
             fanId,
-            sdp: answerSdp,
+            speaker: role,
+            sdp: JSON.stringify(pc.localDescription ?? answer),
+          }),
+        });
+      } else {
+        // INITIATE new outgoing call (works for BOTH Fan -> Dolly and Dolly -> Fan!)
+        setCallState("ringing");
+        setConnectionLabel(
+          role === "dolly"
+            ? "กำลังโทรหาแฟนคลับ..."
+            : "กำลังเรียกสาย VJ Dolly..."
+        );
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        await waitForInitialIceGathering(pc);
+
+        await fetch(`${apiBase}/api/call`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+          },
+          body: JSON.stringify({
+            action: "request",
+            fanId,
+            fanName,
+            fanLang,
+            speaker: role,
+            sdp: JSON.stringify(pc.localDescription ?? offer),
           }),
         });
       }
     } catch {
-      // Keep studio usable even if peer isn't connected yet
+      setConnectionLabel("ไม่สามารถเริ่มสายได้ ลองกดโทรอีกครั้ง");
     }
   };
 
   const endCall = async () => {
     setCallState("ended");
+    setRemoteConnected(false);
+    setConnectionLabel("วางสายแล้ว");
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
     if (hasBackend) {
       void fetch(`${apiBase}/api/call`, {
         method: "POST",
@@ -569,7 +739,7 @@ export function BeautyVideoCallStudio({
           "Content-Type": "application/json",
           ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
         },
-        body: JSON.stringify({ action: "end", fanId }),
+        body: JSON.stringify({ action: "end", fanId, speaker: role }),
       }).catch(() => {});
     }
     onClose();
@@ -607,12 +777,19 @@ export function BeautyVideoCallStudio({
               </div>
             ) : (
               <>
-                {/* object-contain guarantees ZERO digital zoom or unwanted cropping! */}
+                {/* Local Beauty Canvas: Full-screen when previewing/swapped, Corner PIP when remote connected */}
                 <canvas
                   ref={beautyCanvasRef}
-                  className={`h-full w-full object-contain transition-opacity ${
-                    videoOn ? "opacity-100" : "opacity-0"
-                  }`}
+                  onClick={() => {
+                    if (remoteConnected) setSwapPip((v) => !v);
+                  }}
+                  className={
+                    remoteConnected && !swapPip
+                      ? "absolute top-16 right-3 z-20 h-36 w-22 cursor-pointer rounded-2xl border border-[#ffb6d9]/55 bg-black/80 object-contain shadow-xl transition-all"
+                      : `h-full w-full object-contain transition-opacity ${
+                          videoOn ? "opacity-100" : "opacity-0"
+                        }`
+                  }
                 />
                 {!cameraReady && (
                   <div className="absolute inset-0 flex items-center justify-center text-xs text-[#ffb6d9]">
@@ -622,25 +799,39 @@ export function BeautyVideoCallStudio({
               </>
             )}
 
-            {/* Remote Peer PIP */}
+            {/* Remote Peer Video: Full-screen unzoomed 9:16 when connected (tap to swap with local Beauty PIP) */}
             <video
               ref={remoteVideoRef}
               autoPlay
               playsInline
-              className="pointer-events-none absolute top-16 right-14 h-32 w-20 rounded-2xl border border-[#ffb6d9]/45 bg-black/80 object-contain opacity-0 data-[active=true]:opacity-100"
-              data-active={callState === "active"}
+              onClick={() => {
+                if (remoteConnected) setSwapPip((v) => !v);
+              }}
+              className={
+                remoteConnected
+                  ? swapPip
+                    ? "absolute top-16 right-3 z-20 h-36 w-22 cursor-pointer rounded-2xl border border-[#ffb6d9]/55 bg-black/80 object-contain shadow-xl"
+                    : "absolute inset-0 z-0 h-full w-full bg-black object-contain"
+                  : "pointer-events-none absolute h-1 w-1 opacity-0"
+              }
             />
 
             {/* TOP TIKTOK-STYLE LIVE PILL BAR */}
             <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/50 px-3 py-1.5 backdrop-blur-md">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#ff4d94]" />
+              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 backdrop-blur-md">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    remoteConnected
+                      ? "bg-emerald-400"
+                      : "animate-pulse bg-[#ff4d94]"
+                  }`}
+                />
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold text-white">
                     {role === "dolly" ? `VJ Dolly ↔ ${fanName}` : "VJ Dolly 9:16 Call"}
                   </p>
                   <p className="text-[10px] text-[#ffd6e9]">
-                    9:16 1x • {speakerLang.toUpperCase()} ↔ {targetLang.toUpperCase()}
+                    {connectionLabel} • {speakerLang.toUpperCase()} ↔ {targetLang.toUpperCase()}
                     {speechListening ? " • 🎙️ Live CC" : ""}
                   </p>
                 </div>

@@ -59,7 +59,7 @@ function getServerAlertPrefsSnapshot(): string {
 
 export function PwaInstallAlertHub() {
   const { lang, dict, onboarding } = useLanguage();
-  const { user } = useAuth();
+  const { user, effectiveFanId } = useAuth();
   const {
     platform,
     isStandalone,
@@ -133,6 +133,7 @@ export function PwaInstallAlertHub() {
     const res = await subscribeToBackgroundWebPush({
       lang,
       prefs,
+      fanId: effectiveFanId,
       userEmail: user?.email,
       userName: user?.name,
     });
@@ -140,12 +141,17 @@ export function PwaInstallAlertHub() {
     setNotifPermission(res.permission);
     if (res.permission === "granted") {
       setServerPushActive(res.subscribedToServer);
-      await sendDeviceLiveNotification({
-        title: dict.pwa.liveToastDollyTitle,
-        body: dict.pwa.alertsCardDesc,
-        url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
-        tag: "vj-dolly-welcome-alert",
-      });
+      const serverPingSent = res.subscribedToServer
+        ? await sendServerTestPush("dolly", lang)
+        : false;
+      if (!serverPingSent) {
+        await sendDeviceLiveNotification({
+          title: dict.pwa.liveToastDollyTitle,
+          body: dict.pwa.alertsCardDesc,
+          url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
+          tag: "vj-dolly-welcome-alert",
+        });
+      }
       setStatusFeedback(
         res.subscribedToServer
           ? onboarding.bgPushActiveBadge

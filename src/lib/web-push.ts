@@ -118,3 +118,55 @@ export async function broadcastLiveNotification(
 
   return { sent, failed, removedExpired, configured: true };
 }
+
+/**
+ * Sends a targeted background push notification to a specific fan's subscribed phone(s)
+ * when VJ Dolly sends a private reply or initiates a Video Call.
+ */
+export async function sendFanPersonalPush(options: {
+  fanId: string;
+  title: string;
+  body: string;
+  url: string;
+  tag?: string;
+}): Promise<{ sent: number; failed: number }> {
+  if (!initWebPush() || !options.fanId) {
+    return { sent: 0, failed: 0 };
+  }
+
+  const allSubs = await listFanSubscriptions();
+  const targets = allSubs.filter((s) => s.fanId === options.fanId);
+  if (targets.length === 0) return { sent: 0, failed: 0 };
+
+  let sent = 0;
+  let failed = 0;
+  const payload = JSON.stringify({
+    title: options.title,
+    body: options.body,
+    url: options.url,
+    tag: options.tag ?? "vj-dolly-personal-alert",
+  });
+
+  await Promise.all(
+    targets.map(async (rec) => {
+      try {
+        await webpush.sendNotification(rec.subscription, payload, {
+          TTL: 600,
+          urgency: "high",
+        });
+        sent += 1;
+      } catch (err: unknown) {
+        failed += 1;
+        const statusCode =
+          typeof err === "object" && err !== null && "statusCode" in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          await removeFanSubscription(rec.endpoint);
+        }
+      }
+    })
+  );
+
+  return { sent, failed };
+}
