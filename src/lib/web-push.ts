@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { DICTIONARIES } from "@/i18n/dictionaries";
 import type { SupportedLang } from "@/i18n/types";
