@@ -1,6 +1,5 @@
-import fs from "fs/promises";
-import path from "path";
 import type { SupportedLang } from "@/i18n/types";
+import { readCloudDoc, writeCloudDoc } from "./cloud-db";
 
 export interface FanChatProfile {
   fanId: string;
@@ -53,98 +52,82 @@ export interface PrivateFanThread {
   lastActivityAt: string;
 }
 
-interface LocalChatDb {
+export interface DollyPortalAdminSettings {
+  adminPin: string;
+  liveOverride: "auto" | "live_dolly" | "live_room" | "offline";
+  announcement?: string;
+  updatedAt: string;
+}
+
+interface ChatDbDoc {
   threads: Record<string, PrivateFanThread>;
+}
+
+interface StatsDbDoc {
   downloadsCount: number;
 }
 
-const LOCAL_CHAT_PATH = path.join("/tmp", "vj-dolly-private-chat.json");
-const REDIS_THREADS_KEY = "vj_dolly:private_threads_v1";
-const REDIS_DOWNLOADS_KEY = "vj_dolly:app_downloads_v1";
+const CHAT_DOC_KEY = "private-chat-threads";
+const STATS_DOC_KEY = "portal-stats";
+const SETTINGS_DOC_KEY = "admin-settings";
 const BASELINE_DOWNLOADS = 1248;
 
-function hasUpstash(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  );
-}
+export async function getAdminSettings(): Promise<DollyPortalAdminSettings> {
+  const defaultPin = process.env.DOLLY_ADMIN_PIN?.trim() || "1919";
+  const defaultOverride = (
+    process.env.DOLLY_LIVE_OVERRIDE?.trim().toLowerCase() || "auto"
+  ) as DollyPortalAdminSettings["liveOverride"];
 
-async function upstashCommand<T = unknown>(args: string[]): Promise<T | null> {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(args),
-    cache: "no-store",
+  return readCloudDoc<DollyPortalAdminSettings>(SETTINGS_DOC_KEY, {
+    adminPin: defaultPin,
+    liveOverride:
+      defaultOverride === "live_dolly" ||
+      defaultOverride === "live_room" ||
+      defaultOverride === "offline"
+        ? defaultOverride
+        : "auto",
+    updatedAt: new Date().toISOString(),
   });
-  if (!res.ok) throw new Error(`Upstash error (${res.status})`);
-  const data = (await res.json()) as { result?: T };
-  return data.result ?? null;
 }
 
-async function readLocalDb(): Promise<LocalChatDb> {
-  try {
-    const raw = await fs.readFile(LOCAL_CHAT_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<LocalChatDb>;
-    return {
-      threads: parsed.threads ?? {},
-      downloadsCount: parsed.downloadsCount ?? BASELINE_DOWNLOADS,
-    };
-  } catch {
-    return {
-      threads: {},
-      downloadsCount: BASELINE_DOWNLOADS,
-    };
-  }
+export async function updateAdminSettings(
+  patch: Partial<Pick<DollyPortalAdminSettings, "adminPin" | "liveOverride" | "announcement">>
+): Promise<DollyPortalAdminSettings> {
+  const current = await getAdminSettings();
+  const next: DollyPortalAdminSettings = {
+    ...current,
+    ...(patch.adminPin && patch.adminPin.trim().length >= 4
+      ? { adminPin: patch.adminPin.trim().slice(0, 24) }
+      : {}),
+    ...(patch.liveOverride ? { liveOverride: patch.liveOverride } : {}),
+    ...(patch.announcement !== undefined
+      ? { announcement: patch.announcement.slice(0, 180) }
+      : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  await writeCloudDoc(SETTINGS_DOC_KEY, next);
+  return next;
 }
 
-async function writeLocalDb(db: LocalChatDb): Promise<void> {
-  try {
-    await fs.writeFile(LOCAL_CHAT_PATH, JSON.stringify(db, null, 2), "utf8");
-  } catch (err) {
-    console.warn("[chat-store] Failed to write local db:", err);
-  }
-}
-
-export function verifyAdminPin(pin?: string | null): boolean {
-  const expected = process.env.DOLLY_ADMIN_PIN?.trim() || "1919";
-  return Boolean(pin && pin.trim() === expected);
+export async function verifyAdminPin(pin?: string | null): Promise<boolean> {
+  if (!pin?.trim()) return false;
+  const settings = await getAdminSettings();
+  return pin.trim() === settings.adminPin;
 }
 
 export async function getPrivateThread(
   fanId: string
 ): Promise<PrivateFanThread | null> {
   if (!fanId) return null;
-  if (hasUpstash()) {
-    const raw = await upstashCommand<string>([
-      "HGET",
-      REDIS_THREADS_KEY,
-      fanId,
-    ]);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as PrivateFanThread;
-    } catch {
-      return null;
-    }
-  }
-
-  const db = await readLocalDb();
+  const db = await readCloudDoc<ChatDbDoc>(CHAT_DOC_KEY, { threads: {} });
   return db.threads[fanId] ?? null;
 }
 
 export async function savePrivateThread(
   thread: PrivateFanThread
 ): Promise<void> {
-  // Keep latest 100 messages and latest 40 call subtitles per thread for crisp speed
-  const trimmed: PrivateFanThread = {
+  const db = await readCloudDoc<ChatDbDoc>(CHAT_DOC_KEY, { threads: {} });
+  db.threads[thread.fan.fanId] = {
     ...thread,
     messages: thread.messages.slice(-100),
     callSession: thread.callSession
@@ -156,43 +139,14 @@ export async function savePrivateThread(
         }
       : undefined,
   };
-
-  if (hasUpstash()) {
-    await upstashCommand([
-      "HSET",
-      REDIS_THREADS_KEY,
-      trimmed.fan.fanId,
-      JSON.stringify(trimmed),
-    ]);
-    return;
-  }
-
-  const db = await readLocalDb();
-  db.threads[trimmed.fan.fanId] = trimmed;
-  await writeLocalDb(db);
+  await writeCloudDoc(CHAT_DOC_KEY, db);
 }
 
 export async function listAllThreadsForDollyAdmin(): Promise<
   PrivateFanThread[]
 > {
-  let list: PrivateFanThread[] = [];
-  if (hasUpstash()) {
-    const rawList = await upstashCommand<string[]>(["HVALS", REDIS_THREADS_KEY]);
-    if (Array.isArray(rawList)) {
-      for (const raw of rawList) {
-        try {
-          list.push(JSON.parse(raw) as PrivateFanThread);
-        } catch {
-          // Ignore malformed entry
-        }
-      }
-    }
-  } else {
-    const db = await readLocalDb();
-    list = Object.values(db.threads);
-  }
-
-  return list.sort((a, b) => {
+  const db = await readCloudDoc<ChatDbDoc>(CHAT_DOC_KEY, { threads: {} });
+  return Object.values(db.threads).sort((a, b) => {
     const aRinging = a.callSession?.status === "ringing" ? 1 : 0;
     const bRinging = b.callSession?.status === "ringing" ? 1 : 0;
     if (aRinging !== bRinging) return bRinging - aRinging;
@@ -201,30 +155,17 @@ export async function listAllThreadsForDollyAdmin(): Promise<
 }
 
 export async function getAppDownloadsCount(): Promise<number> {
-  if (hasUpstash()) {
-    const val = await upstashCommand<string | number>([
-      "GET",
-      REDIS_DOWNLOADS_KEY,
-    ]);
-    const parsed = Number(val);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return BASELINE_DOWNLOADS + parsed;
-    }
-    return BASELINE_DOWNLOADS;
-  }
-
-  const db = await readLocalDb();
-  return db.downloadsCount;
+  const stats = await readCloudDoc<StatsDbDoc>(STATS_DOC_KEY, {
+    downloadsCount: BASELINE_DOWNLOADS,
+  });
+  return stats.downloadsCount || BASELINE_DOWNLOADS;
 }
 
 export async function incrementAppDownloadsCount(): Promise<number> {
-  if (hasUpstash()) {
-    const val = await upstashCommand<number>(["INCR", REDIS_DOWNLOADS_KEY]);
-    return BASELINE_DOWNLOADS + (Number(val) || 1);
-  }
-
-  const db = await readLocalDb();
-  db.downloadsCount = (db.downloadsCount || BASELINE_DOWNLOADS) + 1;
-  await writeLocalDb(db);
-  return db.downloadsCount;
+  const stats = await readCloudDoc<StatsDbDoc>(STATS_DOC_KEY, {
+    downloadsCount: BASELINE_DOWNLOADS,
+  });
+  stats.downloadsCount = (stats.downloadsCount || BASELINE_DOWNLOADS) + 1;
+  await writeCloudDoc(STATS_DOC_KEY, stats);
+  return stats.downloadsCount;
 }

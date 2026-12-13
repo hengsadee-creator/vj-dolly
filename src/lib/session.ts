@@ -1,7 +1,6 @@
 import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
 import type { SupportedLang } from "@/i18n/types";
+import { readCloudDoc, writeCloudDoc } from "@/lib/cloud-db";
 
 export type AuthProviderType = "google" | "whatsapp" | "wechat" | "guest";
 
@@ -13,6 +12,7 @@ export interface SessionFanUser {
   phone?: string;
   wechatOpenId?: string;
   picture?: string;
+  bio?: string;
   lang?: SupportedLang;
   signedInAt: string;
 }
@@ -38,7 +38,7 @@ interface LocalMultiStore {
   subscribers: Record<string, ChannelSubscriber>;
 }
 
-const LOCAL_MULTI_PATH = path.join("/tmp", "vj-dolly-channels-store.json");
+const CLOUD_MULTI_DOC = "channel-subscribers";
 const REDIS_SUBS_KEY = "vj_dolly:channel_subs_v1";
 const REDIS_OTP_PREFIX = "vj_dolly:wa_otp:";
 
@@ -79,23 +79,17 @@ async function upstashCommand<T = unknown>(args: string[]): Promise<T | null> {
 }
 
 async function readLocalMulti(): Promise<LocalMultiStore> {
-  try {
-    const raw = await fs.readFile(LOCAL_MULTI_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<LocalMultiStore>;
-    return {
-      otps: parsed.otps ?? {},
-      subscribers: parsed.subscribers ?? {},
-    };
-  } catch {
-    return { otps: {}, subscribers: {} };
-  }
+  return readCloudDoc<LocalMultiStore>(CLOUD_MULTI_DOC, {
+    otps: {},
+    subscribers: {},
+  });
 }
 
 async function writeLocalMulti(store: LocalMultiStore): Promise<void> {
   try {
-    await fs.writeFile(LOCAL_MULTI_PATH, JSON.stringify(store, null, 2), "utf8");
+    await writeCloudDoc(CLOUD_MULTI_DOC, store);
   } catch (err) {
-    console.warn("[session.ts] Failed to write local multi store:", err);
+    console.warn("[session.ts] Failed to write multi store:", err);
   }
 }
 

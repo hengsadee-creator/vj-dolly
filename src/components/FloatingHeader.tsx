@@ -55,12 +55,9 @@ export function FloatingHeader({
   const isThai = lang === "th";
   const navItems = [
     { href: "/", label: dict.nav.home },
-    { href: "/chat", label: isThai ? "แชท & คอล" : "Chat & Call", isChat: true },
+    { href: "/chat", label: isThai ? "แชทกับดอลลี่" : "Chat", isChat: true },
     { href: "/moments", label: dict.nav.moments },
-    { href: "/schedule", label: dict.nav.schedule, hasLiveDot: true },
-    { href: "/links", label: dict.nav.links },
-    { href: "/promo", label: isThai ? "โปรโมท" : "Promo" },
-    { href: "/about", label: dict.nav.about },
+    { href: "/links", label: dict.nav.links, hasLiveDot: true },
   ];
 
   return (

@@ -3,11 +3,15 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   Loader2,
+  Lock,
   LogOut,
+  Mail,
   MessageCircle,
   QrCode,
-  Send,
+  Sparkles,
   UserCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -19,6 +23,8 @@ interface SocialAuthPanelProps {
   activeLang: SupportedLang;
   onCompleteAuth: () => void;
 }
+
+type ProviderTab = "google" | "whatsapp" | "wechat";
 
 export function SocialAuthPanel({
   activeLang,
@@ -33,76 +39,38 @@ export function SocialAuthPanel({
   } = useAuth();
   const { onboarding } = useLanguage();
 
-  const [waOpen, setWaOpen] = useState(false);
-  const [waPhone, setWaPhone] = useState("");
-  const [waOtpSent, setWaOtpSent] = useState(false);
-  const [waCode, setWaCode] = useState("");
-  const [waLoading, setWaLoading] = useState(false);
-  const [waMessage, setWaMessage] = useState<string | null>(null);
-  const [wxMessage, setWxMessage] = useState<string | null>(null);
+  const [providerTab, setProviderTab] = useState<ProviderTab>("google");
+  const [authAction, setAuthAction] = useState<"register" | "login">("register");
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
-  const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
-  const hasBackend = !isStaticExport || Boolean(apiBase);
-
   const isThai = activeLang === "th";
   const isChinese = activeLang === "zh" || activeLang === "zh-TW";
 
-  const handleSendWhatsAppOtp = async () => {
-    const cleaned = waPhone.trim();
-    if (!cleaned) return;
+  const handleAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!identifier.trim() || !password) return;
 
-    setWaLoading(true);
-    setWaMessage(null);
-
-    if (!hasBackend) {
-      setWaLoading(false);
-      setWaMessage(
-        isThai
-          ? "Deploy ขึ้น Vercel + ใส่ WHATSAPP_ACCESS_TOKEN เพื่อส่งรหัส OTP เข้า WhatsApp จริง (หรือกดบันทึกเบอร์ไว้ชั่วคราว / เข้าแบบไม่ใช้บัญชีด้านล่างได้เลย)"
-          : "Deploy to Vercel with WHATSAPP_ACCESS_TOKEN to send real WhatsApp OTPs (or continue as Guest below)."
-      );
-      return;
-    }
+    setLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
 
     try {
-      const res = await fetch(`${apiBase}/api/auth/whatsapp/send-otp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleaned, lang: activeLang }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        phone?: string;
-      };
-      if (res.ok && data.ok) {
-        setWaOtpSent(true);
-        setWaMessage(
-          isThai
-            ? `ส่งรหัส OTP 6 หลักไปที่ WhatsApp (${data.phone}) แล้ว!`
-            : `6-digit OTP sent to WhatsApp (${data.phone})!`
-        );
-      } else {
-        setWaMessage(data.error ?? "WhatsApp OTP is not configured yet.");
-      }
-    } catch {
-      setWaMessage("Could not connect to WhatsApp verification API.");
-    } finally {
-      setWaLoading(false);
-    }
-  };
-
-  const handleVerifyWhatsAppOtp = async () => {
-    setWaLoading(true);
-    setWaMessage(null);
-    try {
-      const res = await fetch(`${apiBase}/api/auth/whatsapp/verify-otp`, {
+      const res = await fetch(`${apiBase}/api/auth/account`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: waPhone.trim(),
-          code: waCode.trim(),
+          action: authAction,
+          provider: providerTab,
+          identifier: identifier.trim(),
+          password,
+          name: displayName.trim() || undefined,
           lang: activeLang,
         }),
       });
@@ -110,64 +78,74 @@ export function SocialAuthPanel({
         ok?: boolean;
         error?: string;
         user?: {
-          mode: "whatsapp";
+          fanId: string;
+          mode: "google" | "whatsapp" | "wechat";
           name: string;
+          bio?: string;
+          email?: string;
           phone?: string;
+          wechatOpenId?: string;
+          picture?: string;
           signedInAt: string;
         };
       };
 
       if (res.ok && data.ok && data.user) {
         setAuthenticatedUser(data.user);
+        setSuccessMsg(
+          isThai
+            ? `ยินดีต้อนรับ ${data.user.name} เข้าสู่ระบบสำเร็จแล้ว!`
+            : isChinese
+              ? `欢迎 ${data.user.name}，登录成功！`
+              : `Welcome ${data.user.name}! Signed in successfully.`
+        );
+        setPassword("");
         onCompleteAuth();
       } else {
-        setWaMessage(data.error ?? "Invalid OTP code.");
+        setErrorMsg(
+          data.error ??
+            (isThai
+              ? "ไม่สามารถเข้าสู่ระบบได้ กรุณาตรวจสอบข้อมูลอีกครั้ง"
+              : "Could not sign in. Please check your details.")
+        );
       }
     } catch {
-      setWaMessage("Verification failed. Please try again.");
+      setErrorMsg(
+        isThai
+          ? "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
+          : "Network error. Please try again."
+      );
     } finally {
-      setWaLoading(false);
+      setLoading(false);
     }
-  };
-
-  const handleWeChatClick = () => {
-    setWxMessage(null);
-    if (hasBackend && providers.wechat) {
-      const link = document.createElement("a");
-      link.href = `${apiBase}/api/auth/wechat?lang=${encodeURIComponent(
-        activeLang
-      )}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      return;
-    }
-    setWxMessage(
-      isChinese
-        ? "请在 Vercel 环境变量中配置 WECHAT_APP_ID 与 WECHAT_APP_SECRET 即可启用微信扫码/一键登录，现在可先点击下方免登录进入。"
-        : isThai
-          ? "ใส่ WECHAT_APP_ID และ WECHAT_APP_SECRET บน Vercel เพื่อเปิดล็อกอิน WeChat QR / แอปจริง (ตอนนี้สามารถกดเข้าใช้งานแบบไม่ใช้บัญชีด้านล่างได้ทันที)"
-          : "Configure WECHAT_APP_ID & WECHAT_APP_SECRET on Vercel to enable live WeChat OAuth QR login (you can enter as Guest below right now)."
-    );
   };
 
   if (user && user.mode !== "guest") {
     const providerLabel =
       user.mode === "google"
-        ? "Google (Gmail)"
+        ? "Gmail"
         : user.mode === "whatsapp"
           ? "WhatsApp"
-          : "WeChat (微信)";
+          : "WeChat";
 
     return (
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/12 p-4">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/35 bg-emerald-500/10 p-4">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ff4d94]/25 text-sm font-bold text-[#ffd6e9]">
-            <CheckCircle2 className="h-5 w-5 text-emerald-300" />
-          </div>
+          {user.picture ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.picture}
+              alt={user.name}
+              className="h-11 w-11 shrink-0 rounded-full border border-emerald-400/40 object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+          )}
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-emerald-300">
-              {providerLabel} Connected
+            <p className="text-[11px] font-semibold text-emerald-300">
+              {providerLabel} • {isThai ? "เชื่อมต่อแล้ว" : "Connected"}
             </p>
             <p className="truncate text-sm font-bold text-[#fff5f9]">
               {user.name}
@@ -189,150 +167,248 @@ export function SocialAuthPanel({
     );
   }
 
-  return (
-    <div className="space-y-2.5">
-      {/* 1. Google / Gmail Login */}
-      <GoogleSignInButton onSuccess={onCompleteAuth} />
+  const identifierConfig =
+    providerTab === "google"
+      ? {
+          type: "email" as const,
+          label: isThai ? "อีเมล Gmail" : isChinese ? "Gmail 邮箱" : "Gmail / Email",
+          placeholder: "yourname@gmail.com",
+        }
+      : providerTab === "whatsapp"
+        ? {
+            type: "tel" as const,
+            label: isThai
+              ? "เบอร์โทรศัพท์ WhatsApp"
+              : isChinese
+                ? "WhatsApp 手机号"
+                : "WhatsApp Number",
+            placeholder: "+66 81 234 5678",
+          }
+        : {
+            type: "text" as const,
+            label: isThai
+              ? "ไอดี WeChat (WeChat ID)"
+              : isChinese
+                ? "微信号 (WeChat ID)"
+                : "WeChat ID",
+            placeholder: "wxid_yourname",
+          };
 
-      {/* 2. WhatsApp OTP Login & Alert Connect */}
-      <div className="overflow-hidden rounded-2xl border border-[#25D366]/35 bg-[#25D366]/8 transition-colors">
+  return (
+    <div className="space-y-3">
+      {/* Channel Selector Tabs: Gmail | WhatsApp | WeChat */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#ffb6d9]/14 bg-[#0d0a12]/90 p-1">
         <button
-          id="auth-whatsapp-toggle-btn"
+          id="auth-tab-gmail"
           type="button"
-          onClick={() => setWaOpen((prev) => !prev)}
-          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#25D366]/14"
+          onClick={() => {
+            setProviderTab("google");
+            setErrorMsg(null);
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all ${
+            providerTab === "google"
+              ? "bg-[#ff4d94] text-white shadow-[0_6px_18px_-6px_rgba(255,77,148,0.85)]"
+              : "text-[#bfa8b5] hover:text-white"
+          }`}
         >
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366]/22 text-[#4ade80]">
-              <MessageCircle className="h-4.5 w-4.5" />
-            </span>
-            <div>
-              <p className="text-xs font-bold text-[#fff5f9] sm:text-sm">
-                {isThai
-                  ? "เข้าสู่ระบบ & รับแจ้งเตือนทาง WhatsApp"
-                  : isChinese
-                    ? "使用 WhatsApp 验证码登录并接收直播提醒"
-                    : "Continue with WhatsApp (OTP + LIVE Alerts)"}
-              </p>
-              <p className="text-[11px] text-[#b4c9bc]">
-                {providers.whatsapp
-                  ? "Live OTP Ready"
-                  : isThai
-                    ? "ยืนยันเบอร์ด้วย OTP เพื่อรับแจ้งเตือนไลฟ์เข้าแชท"
-                    : "Verify phone number for direct WhatsApp LIVE pings"}
-              </p>
-            </div>
-          </div>
-          <span className="rounded-full bg-[#25D366]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#86efac]">
-            WhatsApp
-          </span>
+          <Mail className="h-3.5 w-3.5" />
+          <span>Gmail</span>
         </button>
 
-        {waOpen && (
-          <div className="border-t border-[#25D366]/20 bg-[#0f1412]/75 p-3.5">
-            {!waOtpSent ? (
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="whatsapp-phone-input"
-                  type="tel"
-                  value={waPhone}
-                  onChange={(e) => setWaPhone(e.target.value)}
-                  placeholder="+66 81 234 5678"
-                  className="flex-1 rounded-xl border border-[#25D366]/30 bg-[#0b0d0c] px-3.5 py-2.5 text-xs text-white placeholder-[#788a7f] focus:border-[#25D366] focus:outline-none"
-                />
-                <button
-                  id="whatsapp-send-otp-btn"
-                  type="button"
-                  disabled={waLoading || !waPhone.trim()}
-                  onClick={() => void handleSendWhatsAppOtp()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-[#052e16] transition-all hover:brightness-110 disabled:opacity-50"
-                >
-                  {waLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5" />
-                  )}
-                  <span>{isThai ? "ส่งรหัส OTP" : "Send OTP"}</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="whatsapp-otp-input"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={waCode}
-                  onChange={(e) => setWaCode(e.target.value)}
-                  placeholder="123456"
-                  className="flex-1 rounded-xl border border-[#25D366]/40 bg-[#0b0d0c] px-3.5 py-2.5 text-center font-mono text-sm tracking-[0.35em] text-white focus:border-[#25D366] focus:outline-none"
-                />
-                <button
-                  id="whatsapp-verify-otp-btn"
-                  type="button"
-                  disabled={waLoading || waCode.trim().length < 6}
-                  onClick={() => void handleVerifyWhatsAppOtp()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] px-4 py-2.5 text-xs font-bold text-[#052e16] disabled:opacity-50"
-                >
-                  {waLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>{isThai ? "ยืนยัน OTP" : "Verify OTP"}</span>
-                </button>
-              </div>
-            )}
+        <button
+          id="auth-tab-whatsapp"
+          type="button"
+          onClick={() => {
+            setProviderTab("whatsapp");
+            setErrorMsg(null);
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all ${
+            providerTab === "whatsapp"
+              ? "bg-[#25D366] text-[#052e16] shadow-[0_6px_18px_-6px_rgba(37,211,102,0.75)]"
+              : "text-[#bfa8b5] hover:text-white"
+          }`}
+        >
+          <MessageCircle className="h-3.5 w-3.5" />
+          <span>WhatsApp</span>
+        </button>
 
-            {waMessage && (
-              <p className="mt-2 text-[11px] leading-relaxed text-[#bbf7d0]">
-                {waMessage}
-              </p>
-            )}
-          </div>
-        )}
+        <button
+          id="auth-tab-wechat"
+          type="button"
+          onClick={() => {
+            setProviderTab("wechat");
+            setErrorMsg(null);
+          }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all ${
+            providerTab === "wechat"
+              ? "bg-[#07C160] text-[#052e16] shadow-[0_6px_18px_-6px_rgba(7,193,96,0.75)]"
+              : "text-[#bfa8b5] hover:text-white"
+          }`}
+        >
+          <QrCode className="h-3.5 w-3.5" />
+          <span>WeChat</span>
+        </button>
       </div>
 
-      {/* 3. WeChat (微信) OAuth 2.0 Login & Alert Connect */}
-      <div className="overflow-hidden rounded-2xl border border-[#07C160]/35 bg-[#07C160]/8">
-        <button
-          id="auth-wechat-btn"
-          type="button"
-          onClick={handleWeChatClick}
-          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#07C160]/14"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#07C160]/22 text-[#34d399]">
-              <QrCode className="h-4.5 w-4.5" />
-            </span>
+      {/* Optional 1-Tap Google OAuth Button (shown seamlessly if configured) */}
+      {providerTab === "google" && providers.google && (
+        <div className="pb-1">
+          <GoogleSignInButton onSuccess={onCompleteAuth} />
+        </div>
+      )}
+
+      {/* Real Cloud-Synced Login / Sign Up Form */}
+      <form
+        onSubmit={(e) => void handleAccountSubmit(e)}
+        className="space-y-3 rounded-2xl border border-[#ffb6d9]/16 bg-[#130e19]/85 p-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#ffd6e9]">
+            {authAction === "register"
+              ? isThai
+                ? "สมัคร & เข้าสู่ระบบทันที"
+                : isChinese
+                  ? "快速注册 / 登录"
+                  : "Create Fan Account"
+              : isThai
+                ? "เข้าสู่ระบบบัญชีเดิม"
+                : isChinese
+                  ? "账号登录"
+                  : "Sign In to Account"}
+          </span>
+
+          <div className="flex rounded-full border border-[#ffb6d9]/15 bg-[#0b0910] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthAction("register");
+                setErrorMsg(null);
+              }}
+              className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                authAction === "register"
+                  ? "bg-[#ff4d94]/25 text-[#ffd6e9]"
+                  : "text-[#9c8693]"
+              }`}
+            >
+              {isThai ? "สมัครใหม่" : "Sign Up"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthAction("login");
+                setErrorMsg(null);
+              }}
+              className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                authAction === "login"
+                  ? "bg-[#ff4d94]/25 text-[#ffd6e9]"
+                  : "text-[#9c8693]"
+              }`}
+            >
+              {isThai ? "เข้าสู่ระบบ" : "Sign In"}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#cbb5c2]">
+              {identifierConfig.label}
+            </label>
+            <input
+              id="auth-identifier-input"
+              type={identifierConfig.type}
+              required
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder={identifierConfig.placeholder}
+              className="w-full rounded-xl border border-[#ffb6d9]/20 bg-[#0b0910] px-3.5 py-2.5 text-sm text-[#fff5f9] placeholder-[#7d6975] focus:border-[#ff4d94] focus:outline-none"
+            />
+          </div>
+
+          {authAction === "register" && (
             <div>
-              <p className="text-xs font-bold text-[#fff5f9] sm:text-sm">
-                {isChinese
-                  ? "微信一键登录 / 扫码登录 (WeChat)"
-                  : isThai
-                    ? "เข้าสู่ระบบด้วย WeChat (微信 QR / แอป)"
-                    : "Continue with WeChat (微信 OAuth)"}
-              </p>
-              <p className="text-[11px] text-[#b4c9be]">
-                {providers.wechat
-                  ? "WeChat OAuth Ready"
-                  : isChinese
-                    ? "绑定微信以接收 Dolly 与 @TOP-1919 开播提醒"
-                    : isThai
-                      ? "รองรับแฟนคลับจีน/ไต้หวัน/ทั่วโลก พร้อมแจ้งเตือนไลฟ์"
-                      : "QR scan on desktop or 1-tap inside WeChat app"}
-              </p>
+              <label className="mb-1 block text-[11px] font-medium text-[#cbb5c2]">
+                {isThai ? "ชื่อเล่นของคุณ (แสดงในแชทกับ Dolly)" : "Display Nickname"}
+              </label>
+              <input
+                id="auth-nickname-input"
+                type="text"
+                maxLength={40}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={isThai ? "เช่น Mint, Ken, หรือชื่อที่ชอบ" : "Your fan name"}
+                className="w-full rounded-xl border border-[#ffb6d9]/20 bg-[#0b0910] px-3.5 py-2.5 text-sm text-[#fff5f9] placeholder-[#7d6975] focus:border-[#ff4d94] focus:outline-none"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#cbb5c2]">
+              {isThai ? "รหัสผ่าน (4 ตัวขึ้นไป)" : "Password (min 4 chars)"}
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9b8593]" />
+              <input
+                id="auth-password-input"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={4}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-[#ffb6d9]/20 bg-[#0b0910] py-2.5 pl-9 pr-10 text-sm text-[#fff5f9] placeholder-[#7d6975] focus:border-[#ff4d94] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9b8593] hover:text-white"
+                aria-label="Toggle password visibility"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
             </div>
           </div>
-          <span className="rounded-full bg-[#07C160]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#6ee7b7]">
-            微信
-          </span>
-        </button>
+        </div>
 
-        {wxMessage && (
-          <p className="border-t border-[#07C160]/20 bg-[#0c1410]/80 px-4 py-2.5 text-[11px] leading-relaxed text-[#a7f3d0]">
-            {wxMessage}
+        {errorMsg && (
+          <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {errorMsg}
           </p>
         )}
-      </div>
+        {successMsg && (
+          <p className="rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-3 py-2 text-xs text-emerald-200">
+            {successMsg}
+          </p>
+        )}
 
-      {/* 4. Instant 1-Tap Guest Mode ("Continue without account") */}
+        <button
+          id="auth-submit-btn"
+          type="submit"
+          disabled={loading || !identifier.trim() || password.length < 4}
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2e88] to-[#ff4d94] px-5 py-3 text-sm font-bold text-white shadow-[0_12px_28px_-8px_rgba(255,46,136,0.8)] transition-all hover:brightness-110 disabled:opacity-50"
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="h-4 w-4" />
+          )}
+          <span>
+            {authAction === "register"
+              ? isThai
+                ? "เริ่มใช้งานด้วยบัญชีนี้"
+                : "Create Account & Enter"
+              : isThai
+                ? "เข้าสู่ระบบ"
+                : "Sign In"}
+          </span>
+        </button>
+      </form>
+
+      {/* Instant 1-Tap Guest Mode */}
       <button
         id="gate-continue-guest-btn"
         type="button"
@@ -340,14 +416,11 @@ export function SocialAuthPanel({
           continueAsGuest();
           onCompleteAuth();
         }}
-        className="flex w-full items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/26 bg-[#17121f]/90 px-5 py-3 text-xs font-semibold text-[#fff5f9] transition-all hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/14 sm:text-sm"
+        className="flex w-full items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/22 bg-transparent px-5 py-2.5 text-xs font-medium text-[#d8c3cf] transition-all hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/10 hover:text-white"
       >
-        <UserCheck className="h-4 w-4 text-[#ffb6d9]" />
+        <UserCheck className="h-3.5 w-3.5 text-[#ffb6d9]" />
         <span>{onboarding.guestContinueBtn}</span>
       </button>
-      <p className="text-center text-[11px] text-[#9b8693]">
-        {onboarding.guestHint}
-      </p>
     </div>
   );
 }

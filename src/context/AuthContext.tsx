@@ -286,15 +286,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         name: "Dolly's Fan",
         signedInAt: new Date().toISOString(),
       };
+      const nextName =
+        patch.name !== undefined
+          ? patch.name.trim().slice(0, 48) || base.name
+          : base.name;
+      const nextPicture =
+        patch.picture !== undefined ? patch.picture : base.picture;
+      const nextBio =
+        patch.bio !== undefined ? patch.bio.slice(0, 160) : base.bio;
+
       persistUser({
         ...base,
-        name:
-          patch.name !== undefined
-            ? patch.name.trim().slice(0, 48) || base.name
-            : base.name,
-        picture: patch.picture !== undefined ? patch.picture : base.picture,
-        bio: patch.bio !== undefined ? patch.bio.slice(0, 160) : base.bio,
+        name: nextName,
+        picture: nextPicture,
+        bio: nextBio,
       });
+
+      // Persist profile changes to Cloud DB + sync private chat thread for Dolly
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+      const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+      if (!isStaticExport || apiBase) {
+        void fetch(`${apiBase}/api/auth/account`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fanId: base.fanId,
+            name: nextName,
+            picture: nextPicture,
+            bio: nextBio,
+          }),
+        }).catch(() => {});
+      }
     },
     [persistUser, user]
   );

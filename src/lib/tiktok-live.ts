@@ -1,4 +1,5 @@
 import { PROFILE_CONFIG } from "@/config/profile";
+import { getAdminSettings } from "./chat-store";
 
 export interface ChannelLiveInfo {
   username: string;
@@ -121,8 +122,11 @@ async function checkTikTokChannelLive(
 }
 
 export async function getLiveStatus(): Promise<LiveStatusResponse> {
+  const adminSettings = await getAdminSettings();
   const override = (
-    process.env.DOLLY_LIVE_OVERRIDE ?? PROFILE_CONFIG.liveStatusOverride
+    adminSettings.liveOverride !== "auto"
+      ? adminSettings.liveOverride
+      : process.env.DOLLY_LIVE_OVERRIDE ?? PROFILE_CONFIG.liveStatusOverride
   )
     .toLowerCase()
     .trim();

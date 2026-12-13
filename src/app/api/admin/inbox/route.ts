@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   const pin = req.headers.get("x-dolly-admin-pin");
-  if (!verifyAdminPin(pin)) {
+  if (!(await verifyAdminPin(pin))) {
     return NextResponse.json({ error: "Invalid Admin PIN" }, { status: 401 });
   }
 
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   const pin = req.headers.get("x-dolly-admin-pin");
-  if (!verifyAdminPin(pin)) {
+  if (!(await verifyAdminPin(pin))) {
     return NextResponse.json({ error: "Invalid Admin PIN" }, { status: 401 });
   }
 

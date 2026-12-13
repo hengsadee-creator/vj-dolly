@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     const adminPin = req.headers.get("x-dolly-admin-pin");
     const isAdminAction =
       body.action === "accept" || body.speaker === "dolly";
-    if (isAdminAction && !verifyAdminPin(adminPin)) {
+    if (isAdminAction && !(await verifyAdminPin(adminPin))) {
       return NextResponse.json({ error: "Admin PIN required" }, { status: 401 });
     }
 

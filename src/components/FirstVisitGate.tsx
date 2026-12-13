@@ -208,31 +208,30 @@ export function FirstVisitGate({
                   : previewDict.gate.eyebrow}
               </p>
 
-              {/* 3-Step Interactive Pill Stepper */}
-              <div className="mt-3.5 grid w-full grid-cols-3 gap-1.5 rounded-2xl border border-[#ffb6d9]/14 bg-[#120f18]/80 p-1">
-                {steps.map((s) => {
-                  const Icon = s.icon;
-                  const active = step === s.num;
-                  const completed = step > s.num;
-                  return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => setStep(s.num)}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all ${
-                        active
-                          ? "bg-[#ff4d94] text-white shadow-[0_6px_18px_-6px_rgba(255,46,136,0.85)]"
-                          : completed
-                            ? "bg-[#ff4d94]/16 text-[#ffd6e9]"
+              {/* 3-Tab Switcher shown cleanly when opened as Settings (hidden on first visit for zero friction) */}
+              {externalOpen && (
+                <div className="mt-3.5 grid w-full grid-cols-3 gap-1.5 rounded-2xl border border-[#ffb6d9]/14 bg-[#120f18]/80 p-1">
+                  {steps.map((s) => {
+                    const Icon = s.icon;
+                    const active = step === s.num;
+                    return (
+                      <button
+                        key={s.num}
+                        type="button"
+                        onClick={() => setStep(s.num)}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all ${
+                          active
+                            ? "bg-[#ff4d94] text-white shadow-[0_6px_18px_-6px_rgba(255,46,136,0.85)]"
                             : "text-[#9f8a96] hover:text-[#fff5f9]"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{s.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* STEP 1: 12-LANGUAGE SELECTOR */}
@@ -299,26 +298,31 @@ export function FirstVisitGate({
                   })}
                 </div>
 
-                <div className="mt-5 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={finishWizard}
-                    className="rounded-full px-4 py-2.5 text-xs font-medium text-[#b6a3ae] hover:text-[#fff5f9]"
-                  >
-                    {previewOnboarding.skipAndEnter}
-                  </button>
-                  <button
-                    id="gate-step1-next-btn"
-                    type="button"
-                    onClick={() => {
-                      setLanguage(selectedLang);
-                      setStep(2);
-                    }}
-                    className="btn-dolly-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-semibold sm:text-sm"
-                  >
-                    <span>{previewOnboarding.nextButton}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
+                <div className="mt-5 flex items-center justify-center gap-3">
+                  {externalOpen ? (
+                    <button
+                      id="gate-step1-next-btn"
+                      type="button"
+                      onClick={() => {
+                        setLanguage(selectedLang);
+                        setStep(2);
+                      }}
+                      className="btn-dolly-primary inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"
+                    >
+                      <span>{previewOnboarding.nextButton}</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <button
+                      id="gate-enter-portal-btn"
+                      type="button"
+                      onClick={finishWizard}
+                      className="btn-dolly-primary inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-sm font-bold shadow-[0_14px_34px_-8px_rgba(255,46,136,0.8)]"
+                    >
+                      <span>{previewDict.gate.enterButton}</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             )}
