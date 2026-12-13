@@ -65,6 +65,8 @@ export function PwaInstallAlertHub() {
     isStandalone,
     deferredPrompt,
     liveStatus,
+    appDownloads,
+    recordAppDownload,
     triggerNativeInstall,
     showLiveToast,
   } = usePortal();
@@ -115,6 +117,7 @@ export function PwaInstallAlertHub() {
       const accepted = await triggerNativeInstall();
       if (accepted) return;
     }
+    recordAppDownload();
     setShowGuideModal(true);
   };
 
@@ -258,6 +261,13 @@ export function PwaInstallAlertHub() {
                   <span className="inline-flex items-center gap-1 rounded-full border border-[#ff4d94]/35 bg-[#ff4d94]/16 px-2.5 py-0.5 text-[10px] font-semibold text-[#ffd6e9]">
                     <Smartphone className="h-3 w-3 text-[#ff4d94]" />
                     PWA App
+                  </span>
+                  <span
+                    id="app-downloads-counter-badge"
+                    className="tabular-nums inline-flex items-center gap-1 rounded-full border border-[#ffb6d9]/25 bg-[#15111e] px-2.5 py-0.5 text-[10px] font-bold text-[#ffd6e9]"
+                  >
+                    <Download className="h-2.5 w-2.5 text-[#ff4d94]" />
+                    {appDownloads.toLocaleString()}+ Downloads
                   </span>
                   {isStandalone && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">

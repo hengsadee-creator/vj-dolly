@@ -42,6 +42,8 @@ interface PortalContextValue {
   platform: DevicePlatform;
   isStandalone: boolean;
   deferredPrompt: BeforeInstallPromptEvent | null;
+  appDownloads: number;
+  recordAppDownload: () => void;
   triggerNativeInstall: () => Promise<boolean>;
   openSettings: (step?: 1 | 2 | 3) => void;
   showLiveToast: (payload: LiveToastState) => void;
@@ -95,8 +97,56 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     open: boolean;
     step: 1 | 2 | 3;
   }>({ open: false, step: 3 });
+  const [appDownloads, setAppDownloads] = useState<number>(() => {
+    if (typeof window === "undefined") return 1248;
+    try {
+      const cached = Number(
+        window.localStorage.getItem("vj_dolly_downloads_cache")
+      );
+      if (Number.isFinite(cached) && cached > 1248) return cached;
+    } catch {
+      // Ignore
+    }
+    return 1248;
+  });
 
   const prevLiveRef = useRef({ dolly: false, room: false });
+
+  const recordAppDownload = useCallback(() => {
+    setAppDownloads((prev) => {
+      const next = prev + 1;
+      try {
+        window.localStorage.setItem("vj_dolly_downloads_cache", String(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    if (!isStaticExport || apiBase) {
+      void fetch(`${apiBase}/api/stats/downloads`, { method: "POST" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { downloads?: number } | null) => {
+          if (d?.downloads) setAppDownloads(d.downloads);
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  // Load real app downloads count from server when backend is active
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    if (isStaticExport && !apiBase) return;
+
+    void fetch(`${apiBase}/api/stats/downloads`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { downloads?: number } | null) => {
+        if (d?.downloads) setAppDownloads(d.downloads);
+      })
+      .catch(() => {});
+  }, []);
 
   // Register Service Worker + listen for native PWA install prompt
   useEffect(() => {
@@ -110,6 +160,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     const handleAppInstalled = () => {
       setDeferredPrompt(null);
       setIsStandalone(true);
+      recordAppDownload();
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
@@ -118,7 +169,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleAppInstalled);
     };
-  }, []);
+  }, [recordAppDownload]);
 
   // Poll real-time TikTok LIVE status every 30s when backend API is active
   useEffect(() => {
@@ -217,6 +268,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       platform,
       isStandalone,
       deferredPrompt,
+      appDownloads,
+      recordAppDownload,
       triggerNativeInstall,
       openSettings,
       showLiveToast,
@@ -226,6 +279,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       platform,
       isStandalone,
       deferredPrompt,
+      appDownloads,
+      recordAppDownload,
       triggerNativeInstall,
       openSettings,
       showLiveToast,

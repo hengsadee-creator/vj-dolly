@@ -13,8 +13,10 @@ import React, {
 export type AuthProviderMode = "google" | "whatsapp" | "wechat" | "guest";
 
 export interface FanUserProfile {
+  fanId: string;
   mode: AuthProviderMode;
   name: string;
+  bio?: string;
   email?: string;
   phone?: string;
   wechatOpenId?: string;
@@ -32,15 +34,32 @@ export interface ProviderAvailability {
 }
 
 const AUTH_STORAGE_KEY = "vj_dolly_fan_auth_v1";
+const FAN_ID_STORAGE_KEY = "vj_dolly_device_fan_id_v1";
 const ONBOARDING_DONE_KEY = "vj_dolly_onboarding_done_v1";
 const AUTH_EVENT = "vj-dolly-auth-change";
+
+function getOrCreateDeviceFanId(): string {
+  if (typeof window === "undefined") return "fan_guest";
+  try {
+    const existing = window.localStorage.getItem(FAN_ID_STORAGE_KEY);
+    if (existing && existing.length >= 6) return existing;
+    const rand =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID().replaceAll("-", "").slice(0, 14)
+        : Math.random().toString(36).slice(2, 14);
+    const created = `fan_${rand}`;
+    window.localStorage.setItem(FAN_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return "fan_guest_local";
+  }
+}
 
 function subscribeAuth(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener(AUTH_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener("AUTH_EVENT", callback);
     window.removeEventListener(AUTH_EVENT, callback);
   };
 }
@@ -88,12 +107,20 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
 
 interface AuthContextValue {
   user: FanUserProfile | null;
+  effectiveFanId: string;
   isHydrated: boolean;
   onboardingCompleted: boolean;
   hasGoogleClientId: boolean;
   providers: ProviderAvailability;
   signInWithGoogleCredential: (credentialJwt: string) => Promise<boolean>;
-  setAuthenticatedUser: (profile: FanUserProfile) => void;
+  setAuthenticatedUser: (
+    profile: Omit<FanUserProfile, "fanId"> & { fanId?: string }
+  ) => void;
+  updateProfile: (patch: {
+    name?: string;
+    picture?: string;
+    bio?: string;
+  }) => void;
   continueAsGuest: () => void;
   signOut: () => void;
   markOnboardingComplete: () => void;
@@ -128,18 +155,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     backendReachable: false,
   });
 
-  const persistUser = useCallback((next: FanUserProfile | null) => {
-    try {
-      if (next) {
-        window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(next));
-      } else {
-        window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  const persistUser = useCallback(
+    (
+      next:
+        | (Omit<FanUserProfile, "fanId"> & { fanId?: string })
+        | null
+    ) => {
+      try {
+        if (next) {
+          const normalized: FanUserProfile = {
+            ...next,
+            fanId:
+              next.fanId ||
+              (next.sub
+                ? `g_${next.sub.slice(0, 18)}`
+                : next.phone
+                  ? `wa_${next.phone.replace(/[^\d]/g, "")}`
+                  : next.wechatOpenId
+                    ? `wx_${next.wechatOpenId.slice(0, 20)}`
+                    : getOrCreateDeviceFanId()),
+          };
+          window.localStorage.setItem(
+            AUTH_STORAGE_KEY,
+            JSON.stringify(normalized)
+          );
+        } else {
+          window.localStorage.removeItem(AUTH_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage quota errors
       }
-    } catch {
-      // Ignore storage quota errors
-    }
-    window.dispatchEvent(new Event(AUTH_EVENT));
-  }, []);
+      window.dispatchEvent(new Event(AUTH_EVENT));
+    },
+    []
+  );
 
   const markOnboardingComplete = useCallback(() => {
     try {
@@ -150,7 +199,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new Event(AUTH_EVENT));
   }, []);
 
-  // Sync live provider status + server session cookie (for WeChat OAuth / WhatsApp OTP login)
   useEffect(() => {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
     const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
@@ -182,10 +230,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (active && meRes.ok) {
           const meData = (await meRes.json()) as {
-            user?: FanUserProfile | null;
+            user?: (Omit<FanUserProfile, "fanId"> & { id?: string }) | null;
           };
           if (meData.user && meData.user.mode !== "guest") {
-            persistUser(meData.user);
+            persistUser({
+              ...meData.user,
+              fanId: meData.user.id,
+            });
             markOnboardingComplete();
           }
         }
@@ -203,11 +254,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const user = useMemo<FanUserProfile | null>(() => {
     if (!authRaw) return null;
     try {
-      return JSON.parse(authRaw) as FanUserProfile;
+      const parsed = JSON.parse(authRaw) as Partial<FanUserProfile>;
+      if (!parsed || !parsed.mode) return null;
+      return {
+        fanId: parsed.fanId || getOrCreateDeviceFanId(),
+        mode: parsed.mode,
+        name: parsed.name || "Dolly's Fan",
+        bio: parsed.bio,
+        email: parsed.email,
+        phone: parsed.phone,
+        wechatOpenId: parsed.wechatOpenId,
+        picture: parsed.picture,
+        sub: parsed.sub,
+        signedInAt: parsed.signedInAt || new Date().toISOString(),
+      };
     } catch {
       return null;
     }
   }, [authRaw]);
+
+  const effectiveFanId = useMemo(
+    () => user?.fanId || (isHydrated ? getOrCreateDeviceFanId() : "fan_guest"),
+    [isHydrated, user?.fanId]
+  );
+
+  const updateProfile = useCallback(
+    (patch: { name?: string; picture?: string; bio?: string }) => {
+      const base: FanUserProfile = user ?? {
+        fanId: getOrCreateDeviceFanId(),
+        mode: "guest",
+        name: "Dolly's Fan",
+        signedInAt: new Date().toISOString(),
+      };
+      persistUser({
+        ...base,
+        name:
+          patch.name !== undefined
+            ? patch.name.trim().slice(0, 48) || base.name
+            : base.name,
+        picture: patch.picture !== undefined ? patch.picture : base.picture,
+        bio: patch.bio !== undefined ? patch.bio.slice(0, 160) : base.bio,
+      });
+    },
+    [persistUser, user]
+  );
 
   const signInWithGoogleCredential = useCallback(
     async (credentialJwt: string): Promise<boolean> => {
@@ -271,6 +361,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const continueAsGuest = useCallback(() => {
     persistUser({
+      fanId: getOrCreateDeviceFanId(),
       mode: "guest",
       name: "Dolly's Fan",
       signedInAt: new Date().toISOString(),
@@ -293,24 +384,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      effectiveFanId,
       isHydrated,
       onboardingCompleted,
       hasGoogleClientId,
       providers,
       signInWithGoogleCredential,
       setAuthenticatedUser: persistUser,
+      updateProfile,
       continueAsGuest,
       signOut,
       markOnboardingComplete,
     }),
     [
       user,
+      effectiveFanId,
       isHydrated,
       onboardingCompleted,
       hasGoogleClientId,
       providers,
       signInWithGoogleCredential,
       persistUser,
+      updateProfile,
       continueAsGuest,
       signOut,
       markOnboardingComplete,

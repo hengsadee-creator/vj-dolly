@@ -6,8 +6,8 @@ import {
   BellRing,
   Home,
   Image as ImageIcon,
-  Link2,
-  Sparkles,
+  MessageCircleHeart,
+  UserRound,
 } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
 
@@ -17,32 +17,44 @@ interface MobileAppTabBarProps {
 
 export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
   const pathname = usePathname();
-  const { dict } = useLanguage();
+  const { lang, dict } = useLanguage();
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
+  const isThai = lang === "th";
 
   const items = [
     { id: "tab-home", href: "/", label: dict.nav.home, icon: Home },
-    { id: "tab-about", href: "/about", label: dict.nav.about, icon: Sparkles },
+    {
+      id: "tab-chat",
+      href: "/chat",
+      label: isThai ? "แชท/คอล" : "Chat",
+      icon: MessageCircleHeart,
+      highlight: true,
+    },
     {
       id: "tab-schedule",
       href: "/schedule",
       label: dict.nav.alerts,
       icon: BellRing,
-      highlight: true,
+      liveDot: true,
     },
-    { id: "tab-links", href: "/links", label: dict.nav.links, icon: Link2 },
     {
       id: "tab-moments",
       href: "/moments",
       label: dict.nav.moments,
       icon: ImageIcon,
     },
+    {
+      id: "tab-profile",
+      href: "/profile",
+      label: isThai ? "โปรไฟล์" : "Profile",
+      icon: UserRound,
+    },
   ];
 
   return (
     <nav
       aria-label="Mobile App Navigation"
-      className="fixed inset-x-2.5 bottom-3 z-40 md:hidden"
+      className="fixed inset-x-2.5 bottom-3 z-40 lg:hidden"
     >
       <div className="glass-dolly-pill grid grid-cols-5 items-center rounded-[26px] px-1.5 py-1.5 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.9)]">
         {items.map((item) => {
@@ -71,7 +83,7 @@ export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
                       : "text-[#ffb6d9]"
                   }`}
                 />
-                {item.highlight && isLive && (
+                {item.liveDot && isLive && (
                   <span className="absolute -top-0.5 -right-1 flex h-2 w-2">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ff2e88]" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-[#ff4d94]" />

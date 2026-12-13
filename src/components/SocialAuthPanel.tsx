@@ -133,9 +133,13 @@ export function SocialAuthPanel({
   const handleWeChatClick = () => {
     setWxMessage(null);
     if (hasBackend && providers.wechat) {
-      window.location.href = `${apiBase}/api/auth/wechat?lang=${encodeURIComponent(
+      const link = document.createElement("a");
+      link.href = `${apiBase}/api/auth/wechat?lang=${encodeURIComponent(
         activeLang
       )}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
       return;
     }
     setWxMessage(

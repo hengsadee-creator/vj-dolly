@@ -15,6 +15,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: number;
   }> = [
     { path: "/", changeFrequency: "daily", priority: 1.0 },
+    { path: "/chat/", changeFrequency: "daily", priority: 0.9 },
     { path: "/moments/", changeFrequency: "daily", priority: 0.9 },
     { path: "/schedule/", changeFrequency: "daily", priority: 0.9 },
     { path: "/links/", changeFrequency: "weekly", priority: 0.85 },

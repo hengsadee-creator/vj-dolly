@@ -10,7 +10,9 @@ import {
   Check,
   ChevronDown,
   Globe,
+  MessageCircleHeart,
   Settings2,
+  UserRound,
 } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useAuth } from "@/context/AuthContext";
@@ -50,12 +52,14 @@ export function FloatingHeader({
   }, []);
 
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
+  const isThai = lang === "th";
   const navItems = [
     { href: "/", label: dict.nav.home },
-    { href: "/about", label: dict.nav.about },
+    { href: "/chat", label: isThai ? "แชท & คอล" : "Chat & Call", isChat: true },
     { href: "/schedule", label: dict.nav.schedule, hasLiveDot: true },
     { href: "/links", label: dict.nav.links },
     { href: "/moments", label: dict.nav.moments },
+    { href: "/about", label: dict.nav.about },
   ];
 
   return (
@@ -67,7 +71,7 @@ export function FloatingHeader({
         {/* Left: Mini Idol Identity */}
         <Link
           href="/"
-          className="group flex items-center gap-2.5 rounded-full pr-1 transition-opacity hover:opacity-90"
+          className="group flex items-center gap-2 rounded-full pr-1 transition-opacity hover:opacity-90"
         >
           <div className="relative h-8 w-8 overflow-hidden rounded-full border border-[#ffb6d9]/45">
             <Image
@@ -78,18 +82,13 @@ export function FloatingHeader({
               className="object-cover object-top"
             />
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.12em] text-[#fff5f9]">
-              DOLLY
-            </span>
-            <span className="hidden font-[family-name:var(--font-editorial)] text-xs italic text-[#ffb6d9]/80 lg:inline">
-              Thailand
-            </span>
-          </div>
+          <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.12em] text-[#fff5f9]">
+            DOLLY
+          </span>
         </Link>
 
         {/* Center: Multi-Page SEO Navigation Links (Desktop/Tablet) */}
-        <div className="hidden items-center gap-0.5 md:flex">
+        <div className="hidden items-center gap-0.5 lg:flex">
           {navItems.map((item) => {
             const isActive =
               item.href === "/"
@@ -100,12 +99,15 @@ export function FloatingHeader({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                   isActive
-                    ? "bg-[#ff4d94]/22 font-semibold text-[#fff5f9]"
+                    ? "bg-[#ff4d94]/24 font-semibold text-[#fff5f9]"
                     : "text-[#d4c2cc] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
                 }`}
               >
+                {item.isChat && (
+                  <MessageCircleHeart className="h-3.5 w-3.5 text-[#ff4d94]" />
+                )}
                 {item.hasLiveDot && (
                   <BellRing className="h-3 w-3 text-[#ff4d94]" />
                 )}
@@ -118,26 +120,39 @@ export function FloatingHeader({
           })}
         </div>
 
-        {/* Right: Settings/App/Gmail Button + Persistent 12-Language Switcher */}
+        {/* Right: User Profile Pill + Settings Gear + 12-Language Switcher */}
         <div className="flex items-center gap-1.5">
+          <Link
+            id="header-profile-link"
+            href="/profile"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/16 px-2.5 py-1 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
+          >
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ff4d94]/35 text-[9px] font-bold text-white">
+              {user?.picture ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.picture}
+                  alt={user.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <UserRound className="h-3 w-3" />
+              )}
+            </span>
+            <span className="max-w-[70px] truncate">
+              {user?.name?.split(" ")[0] || (isThai ? "โปรไฟล์" : "Profile")}
+            </span>
+          </Link>
+
           <button
             id="header-settings-btn"
             type="button"
             onClick={() => onOpenSettings(2)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/16 px-2.5 py-1.5 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
+            aria-label={dict.nav.settings}
+            title={dict.nav.settings}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#ffb6d9]/20 bg-[#15111e] text-[#ffd6e9] transition-colors hover:border-[#ff4d94] hover:text-white"
           >
-            {user && user.mode !== "guest" ? (
-              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#ff4d94] text-[9px] font-bold text-white">
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
-            ) : (
-              <Settings2 className="h-3.5 w-3.5" />
-            )}
-            <span className="max-w-[78px] truncate">
-              {user && user.mode !== "guest"
-                ? user.name.split(" ")[0]
-                : dict.nav.settings}
-            </span>
+            <Settings2 className="h-3.5 w-3.5" />
           </button>
 
           <div ref={menuRef} className="relative">
@@ -147,13 +162,15 @@ export function FloatingHeader({
               aria-expanded={open}
               aria-haspopup="listbox"
               onClick={() => setOpen((prev) => !prev)}
-              className="flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/20 bg-[#ff4d94]/10 px-2.5 py-1.5 text-xs font-medium text-[#fff5f9] transition-all hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/18 sm:px-3"
+              className="flex items-center gap-1 rounded-full border border-[#ffb6d9]/20 bg-[#ff4d94]/10 px-2.5 py-1.5 text-xs font-medium text-[#fff5f9] transition-all hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/18"
             >
               <Globe className="h-3.5 w-3.5 text-[#ffb6d9]" />
               <span aria-hidden="true">{currentOption.flag}</span>
-              <span className="uppercase tracking-wider">{lang}</span>
+              <span className="hidden uppercase tracking-wider sm:inline">
+                {lang}
+              </span>
               <ChevronDown
-                className={`h-3.5 w-3.5 text-[#ffb6d9]/80 transition-transform duration-200 ${
+                className={`h-3 w-3 text-[#ffb6d9]/80 transition-transform duration-200 ${
                   open ? "rotate-180" : ""
                 }`}
               />
