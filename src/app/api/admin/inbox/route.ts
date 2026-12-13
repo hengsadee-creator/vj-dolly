@@ -8,6 +8,7 @@ import {
   verifyAdminPin,
   type PrivateChatMessage,
 } from "@/lib/chat-store";
+import { notifyTelegramFan } from "@/lib/telegram";
 import { translateText } from "@/lib/translate";
 import { sendFanPersonalPush } from "@/lib/web-push";
 
@@ -97,13 +98,23 @@ export async function POST(req: NextRequest) {
     const siteUrl =
       process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
       "https://vj-dolly.vercel.app";
-    void sendFanPersonalPush({
-      fanId: thread.fan.fanId,
-      title: "💕 VJ Dolly ตอบกลับแชทคุณแล้ว!",
-      body: (reply.translatedText || reply.originalText).slice(0, 120),
-      url: `${siteUrl}/chat`,
-      tag: "vj-dolly-chat-reply",
-    });
+    const replyPreview = (reply.translatedText || reply.originalText).slice(0, 140);
+    await Promise.allSettled([
+      sendFanPersonalPush({
+        fanId: thread.fan.fanId,
+        title: "💕 VJ Dolly ตอบกลับแชทคุณแล้ว!",
+        body: replyPreview,
+        url: `${siteUrl}/chat`,
+        tag: "vj-dolly-chat-reply",
+      }),
+      notifyTelegramFan({
+        fanId: thread.fan.fanId,
+        title: "💕 VJ Dolly ตอบกลับแชทคุณแล้ว!",
+        body: replyPreview,
+        url: `${siteUrl}/chat`,
+        buttonLabel: "💬 เปิดอ่านและตอบกลับ",
+      }),
+    ]);
 
     return NextResponse.json({
       ok: true,

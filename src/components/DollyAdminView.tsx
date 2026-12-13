@@ -83,6 +83,8 @@ export function DollyAdminView() {
   // Live Admin Settings state (persisted in Cloud DB)
   const [liveOverride, setLiveOverride] = useState<LiveOverrideMode>("auto");
   const [pushSubscribers, setPushSubscribers] = useState<number>(0);
+  const [telegramSubscribers, setTelegramSubscribers] = useState<number>(0);
+  const [telegramAdminBindings, setTelegramAdminBindings] = useState<number>(0);
   const [registeredUsers, setRegisteredUsers] = useState<number>(0);
   const [newPin, setNewPin] = useState("");
   const [savingSetting, setSavingSetting] = useState(false);
@@ -134,11 +136,19 @@ export function DollyAdminView() {
         const data = (await res.json()) as {
           liveOverride?: LiveOverrideMode;
           pushSubscribers?: number;
+          telegramSubscribers?: number;
+          telegramAdminBindings?: number;
           registeredUsers?: number;
         };
         if (data.liveOverride) setLiveOverride(data.liveOverride);
         if (typeof data.pushSubscribers === "number") {
           setPushSubscribers(data.pushSubscribers);
+        }
+        if (typeof data.telegramSubscribers === "number") {
+          setTelegramSubscribers(data.telegramSubscribers);
+        }
+        if (typeof data.telegramAdminBindings === "number") {
+          setTelegramAdminBindings(data.telegramAdminBindings);
         }
         if (typeof data.registeredUsers === "number") {
           setRegisteredUsers(data.registeredUsers);
@@ -341,16 +351,22 @@ export function DollyAdminView() {
       });
       if (res.ok) {
         const data = (await res.json()) as {
-          broadcastResult?: { sent?: number; failed?: number } | null;
+          broadcastResult?: {
+            sent?: number;
+            failed?: number;
+            telegramSent?: number;
+            telegramTotal?: number;
+          } | null;
         };
         const sent = data.broadcastResult?.sent ?? 0;
-        const failed = data.broadcastResult?.failed ?? 0;
+        const tgSent = data.broadcastResult?.telegramSent ?? 0;
+        const totalDelivered = sent + tgSent;
         setSettingsFeedback({
-          type: sent > 0 ? "ok" : "err",
+          type: totalDelivered > 0 ? "ok" : "err",
           text:
-            sent > 0
-              ? `✅ ยิงแจ้งเตือน LIVE เข้ามือถือแฟนคลับสำเร็จ ${sent} เครื่อง${failed > 0 ? ` (ไม่สำเร็จ ${failed})` : ""}!`
-              : "ตอนนี้ยังไม่มีเครื่องแฟนคลับที่กดเปิดรับแจ้งเตือน (กดปุ่ม 'ทดสอบยิงแจ้งเตือนเข้าเครื่องนี้' ด้านบนก่อนเพื่อลงทะเบียนเครื่องนี้และทดสอบได้เลย!)",
+            totalDelivered > 0
+              ? `✅ ยิงแจ้งเตือน LIVE สำเร็จแล้ว! (Web Push: ${sent} เครื่อง • Telegram @Family_Dolly_bot: ${tgSent} คน)`
+              : "ยังไม่มีผู้รับแจ้งเตือน — ลองกดเปิด @Family_Dolly_bot แล้วพิมพ์ /start หรือกดปุ่มทดสอบ Push ด้านบนก่อนครับ!",
         });
         void loadSettings(activePin);
       }
@@ -385,17 +401,20 @@ export function DollyAdminView() {
             sent?: number;
             failed?: number;
             total?: number;
+            telegramSent?: number;
+            telegramTotal?: number;
           } | null;
         };
         const sent = data.broadcastResult?.sent ?? 0;
-        const total = data.broadcastResult?.total ?? 0;
+        const tgSent = data.broadcastResult?.telegramSent ?? 0;
+        const totalDelivered = sent + tgSent;
         setAnnounceBody("");
         setSettingsFeedback({
-          type: sent > 0 ? "ok" : "err",
+          type: totalDelivered > 0 ? "ok" : "err",
           text:
-            sent > 0
-              ? `📢 ยิงแจ้งเตือนประกาศถึงมือถือแฟนคลับสำเร็จ ${sent}/${total} เครื่องแล้ว!`
-              : "บันทึกประกาศเรียบร้อย แต่ตอนนี้มีผู้รับ Push 0 เครื่อง — กดปุ่ม 'ทดสอบยิงแจ้งเตือนเข้าเครื่องนี้' ด้านบนก่อน แล้วลองยิงประกาศดูได้เลยครับ!",
+            totalDelivered > 0
+              ? `📢 ยิงแจ้งเตือนประกาศสำเร็จแล้ว! (Telegram @Family_Dolly_bot: ${tgSent} คน • Web Push: ${sent} เครื่อง)`
+              : "บันทึกประกาศแล้ว แต่ตอนนี้มีผู้รับ 0 คน — กดเปิด @Family_Dolly_bot พิมพ์ /start หรือกดทดสอบ Push ด้านบนก่อนแล้วลองส่งใหม่ได้เลยครับ!",
         });
         void loadSettings(activePin);
       }
@@ -625,10 +644,13 @@ export function DollyAdminView() {
         <div className="glass-dolly rounded-2xl p-4">
           <p className="flex items-center gap-1.5 text-[11px] text-[#ffb6d9]">
             <BellRing className="h-3.5 w-3.5 text-[#ff4d94]" />
-            <span>เครื่องที่รับแจ้งเตือน</span>
+            <span>รับแจ้งเตือน (TG+Push)</span>
           </p>
           <p className="mt-1 font-[family-name:var(--font-display)] text-2xl font-extrabold text-[#fff5f9]">
-            {pushSubscribers}
+            {telegramSubscribers + pushSubscribers}
+          </p>
+          <p className="text-[10px] text-[#a994a0]">
+            ✈️ TG {telegramSubscribers} • 🔔 Push {pushSubscribers}
           </p>
         </div>
 
@@ -669,6 +691,37 @@ export function DollyAdminView() {
               <span className="leading-relaxed">{settingsFeedback.text}</span>
             </div>
           )}
+
+          {/* 0. TELEGRAM BOT (@Family_Dolly_bot) LIVE CONTROL CARD */}
+          <div className="glass-dolly rounded-[28px] border-[#2AABEE]/40 p-6 lg:col-span-2">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-[#fff5f9]">
+                    ✈️ Telegram Bot (@Family_Dolly_bot) เชื่อมต่อแล้ว!
+                  </h2>
+                  <span className="rounded-full bg-[#2AABEE]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#7dd3fc]">
+                    ผู้ติดตาม {telegramSubscribers} คน • Admin {telegramAdminBindings} เครื่อง
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-[#cbb6c2]">
+                  ทุกประกาศและแจ้งเตือน LIVE ด้านล่างจะยิงเข้า Telegram แฟนคลับทุกคนอัตโนมัติ (เด้งชัวร์ทั้ง iPhone & Android!) • สำหรับดอลลี่: พิมพ์{" "}
+                  <code className="rounded bg-white/10 px-1.5 py-0.5 text-[#ffd6e9]">
+                    /admin รหัสPIN
+                  </code>{" "}
+                  ในบอทเพื่อรับแจ้งเตือนทันทีเมื่อแฟนคลับทักแชทหรือโทรวิดีโอคอลเข้ามา
+                </p>
+              </div>
+              <a
+                href="https://t.me/Family_Dolly_bot"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#2AABEE] px-5 py-3 text-xs font-extrabold text-white shadow-[0_10px_28px_-8px_rgba(42,171,238,0.85)] transition-transform hover:scale-[1.02]"
+              >
+                <span>✈️ เปิด @Family_Dolly_bot</span>
+              </a>
+            </div>
+          </div>
 
           {/* 1. LIVE PUSH SELF-TEST ON THIS DEVICE */}
           <div className="glass-dolly rounded-[28px] border-[#ff4d94]/35 p-6 lg:col-span-2">

@@ -7,6 +7,7 @@ import {
   type PrivateChatMessage,
   type PrivateFanThread,
 } from "@/lib/chat-store";
+import { notifyTelegramAdmins } from "@/lib/telegram";
 import { translateText } from "@/lib/translate";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +101,19 @@ export async function POST(req: NextRequest) {
     };
 
     await savePrivateThread(updatedThread);
+
+    const siteUrl =
+      process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
+      "https://vj-dolly.vercel.app";
+    await notifyTelegramAdmins({
+      title: `💬 ข้อความใหม่จาก ${updatedThread.fan.name}`,
+      body:
+        newMessage.translatedText ||
+        newMessage.originalText ||
+        "ส่งรูปภาพมาให้ดอลลี่ 📸",
+      url: `${siteUrl}/admin`,
+      buttonLabel: "📲 เปิดตอบแชทใน Admin",
+    }).catch(() => {});
 
     return NextResponse.json({
       ok: true,

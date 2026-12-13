@@ -139,6 +139,14 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
               <Download className="h-3.5 w-3.5" />
               <span>{dict.nav.installApp}</span>
             </button>
+            <a
+              href="https://t.me/Family_Dolly_bot"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#2AABEE]/45 bg-[#2AABEE]/16 px-4 py-2.5 text-xs font-semibold text-[#bae6fd] transition-colors hover:bg-[#2AABEE] hover:text-white"
+            >
+              <span>✈️ Telegram แจ้งเตือน</span>
+            </a>
             <Link
               href="/schedule"
               className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/22 px-4 py-2.5 text-xs font-medium text-[#e5d2dc] hover:border-[#ff4d94] hover:text-white"

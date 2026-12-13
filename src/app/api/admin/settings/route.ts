@@ -7,6 +7,11 @@ import {
 import { listFanSubscriptions } from "@/lib/push-store";
 import { countRegisteredAccounts } from "@/lib/user-accounts";
 import {
+  broadcastTelegramAnnouncement,
+  broadcastTelegramLive,
+  getTelegramStats,
+} from "@/lib/telegram";
+import {
   broadcastCustomNotification,
   broadcastLiveNotification,
 } from "@/lib/web-push";
@@ -19,10 +24,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid Admin PIN" }, { status: 401 });
   }
 
-  const [settings, pushSubs, registeredUsers] = await Promise.all([
+  const [settings, pushSubs, registeredUsers, tgStats] = await Promise.all([
     getAdminSettings(),
     listFanSubscriptions(),
     countRegisteredAccounts(),
+    getTelegramStats(),
   ]);
 
   return NextResponse.json({
@@ -31,6 +37,9 @@ export async function GET(req: NextRequest) {
     announcement: settings.announcement ?? "",
     updatedAt: settings.updatedAt,
     pushSubscribers: pushSubs.length,
+    telegramSubscribers: tgStats.subscribers,
+    telegramAdminBindings: tgStats.adminBindings,
+    telegramBotUsername: tgStats.botUsername,
     registeredUsers,
   });
 }
@@ -54,15 +63,42 @@ export async function POST(req: NextRequest) {
       };
     };
 
-    let broadcastResult = null;
+    let broadcastResult: {
+      sent: number;
+      failed: number;
+      total?: number;
+      telegramSent?: number;
+      telegramTotal?: number;
+    } | null = null;
+
     if (body.customBroadcast?.body?.trim()) {
-      broadcastResult = await broadcastCustomNotification({
+      const payload = {
         title: body.customBroadcast.title?.trim() || "💕 ประกาศจาก VJ Dolly",
         body: body.customBroadcast.body.trim(),
         url: body.customBroadcast.url?.trim() || "https://vj-dolly.vercel.app",
-      });
+      };
+      const [pushRes, tgRes] = await Promise.all([
+        broadcastCustomNotification(payload),
+        broadcastTelegramAnnouncement(payload),
+      ]);
+      broadcastResult = {
+        sent: pushRes.sent,
+        failed: pushRes.failed,
+        total: pushRes.total,
+        telegramSent: tgRes.sent,
+        telegramTotal: tgRes.total,
+      };
     } else if (body.broadcastChannel) {
-      broadcastResult = await broadcastLiveNotification(body.broadcastChannel);
+      const [pushRes, tgRes] = await Promise.all([
+        broadcastLiveNotification(body.broadcastChannel),
+        broadcastTelegramLive(body.broadcastChannel),
+      ]);
+      broadcastResult = {
+        sent: pushRes.sent,
+        failed: pushRes.failed,
+        telegramSent: tgRes.sent,
+        telegramTotal: tgRes.total,
+      };
     }
 
     const announcementToSave =

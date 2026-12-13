@@ -3,6 +3,7 @@ import {
   getLiveBroadcastState,
   setLiveBroadcastState,
 } from "@/lib/push-store";
+import { broadcastTelegramLive } from "@/lib/telegram";
 import { getLiveStatus } from "@/lib/tiktok-live";
 import { broadcastLiveNotification } from "@/lib/web-push";
 import { broadcastWeChatLiveAlert } from "@/lib/wechat";
@@ -31,33 +32,35 @@ export async function GET(req: NextRequest) {
 
   const nextState = { ...prevState };
 
-  // Broadcast across ALL 3 channels (Web Push + WhatsApp + WeChat) when VJ Dolly goes LIVE
+  // Broadcast across ALL channels (Web Push + Telegram + WhatsApp + WeChat) when VJ Dolly goes LIVE
   if (
     live.dolly.isLive &&
     !prevState.dollyWasLive &&
     now - prevState.lastDollyNotifiedAt > COOLDOWN_MS
   ) {
-    const [webPush, whatsapp, wechat] = await Promise.all([
+    const [webPush, telegram, whatsapp, wechat] = await Promise.all([
       broadcastLiveNotification("dolly"),
+      broadcastTelegramLive("dolly"),
       broadcastWhatsAppLiveAlert("dolly"),
       broadcastWeChatLiveAlert("dolly"),
     ]);
-    dollyBroadcast = { webPush, whatsapp, wechat };
+    dollyBroadcast = { webPush, telegram, whatsapp, wechat };
     nextState.lastDollyNotifiedAt = now;
   }
 
-  // Broadcast across ALL 3 channels when Room TOP-1919 goes LIVE
+  // Broadcast across ALL channels when Room TOP-1919 goes LIVE
   if (
     live.room.isLive &&
     !prevState.roomWasLive &&
     now - prevState.lastRoomNotifiedAt > COOLDOWN_MS
   ) {
-    const [webPush, whatsapp, wechat] = await Promise.all([
+    const [webPush, telegram, whatsapp, wechat] = await Promise.all([
       broadcastLiveNotification("room"),
+      broadcastTelegramLive("room"),
       broadcastWhatsAppLiveAlert("room"),
       broadcastWeChatLiveAlert("room"),
     ]);
-    roomBroadcast = { webPush, whatsapp, wechat };
+    roomBroadcast = { webPush, telegram, whatsapp, wechat };
     nextState.lastRoomNotifiedAt = now;
   }
 

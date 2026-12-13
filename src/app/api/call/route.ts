@@ -2,12 +2,16 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupportedLang } from "@/i18n/types";
 import {
+  appendCallSubtitle,
+  clearCallSubtitles,
+  getCallSubtitles,
   getPrivateThread,
   savePrivateThread,
   verifyAdminPin,
   type LiveCallSubtitle,
   type PrivateFanThread,
 } from "@/lib/chat-store";
+import { notifyTelegramAdmins, notifyTelegramFan } from "@/lib/telegram";
 import { translateText } from "@/lib/translate";
 import { sendFanPersonalPush } from "@/lib/web-push";
 
@@ -20,23 +24,26 @@ export async function GET(req: NextRequest) {
   if (!SAFE_FAN_ID.test(fanId)) {
     return NextResponse.json({ error: "Invalid fanId" }, { status: 400 });
   }
-  const thread = await getPrivateThread(fanId);
+  const [thread, subtitles] = await Promise.all([
+    getPrivateThread(fanId),
+    getCallSubtitles(fanId),
+  ]);
   return NextResponse.json({
     callSession: thread?.callSession ?? null,
+    subtitles,
   });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
-      action?: "request" | "accept" | "ice" | "subtitle" | "end";
+      action?: "request" | "accept" | "subtitle" | "end";
       fanId?: string;
       fanName?: string;
       fanAvatar?: string;
       fanLang?: SupportedLang;
       provider?: string;
-      sdp?: string;
-      candidate?: string;
+      peerId?: string;
       speaker?: "fan" | "dolly";
       text?: string;
       sourceLang?: SupportedLang;
@@ -70,72 +77,17 @@ export async function POST(req: NextRequest) {
       lastActivityAt: now,
     };
 
-    if (body.action === "request") {
-      const caller = body.speaker === "dolly" ? "dolly" : "fan";
-      baseThread.callSession = {
-        callId: `call_${crypto.randomBytes(5).toString("hex")}`,
-        fanId,
-        initiatedBy: caller,
-        status: "ringing",
-        startedAt: now,
-        updatedAt: now,
-        offerSdp: body.sdp,
-        fanCandidates: [],
-        dollyCandidates: [],
-        subtitles: [],
-      };
-      baseThread.lastActivityAt = now;
-      await savePrivateThread(baseThread);
-
-      // Ring fan's phone in the background if Dolly initiated the Video Call!
-      if (caller === "dolly") {
-        const siteUrl =
-          process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
-          "https://vj-dolly.vercel.app";
-        void sendFanPersonalPush({
-          fanId,
-          title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
-          body: "แตะเพื่อรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย",
-          url: `${siteUrl}/chat`,
-          tag: "vj-dolly-incoming-call",
-        });
-      }
-
-      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
-    }
-
-    if (body.action === "accept" && baseThread.callSession) {
-      baseThread.callSession = {
-        ...baseThread.callSession,
-        status: "active",
-        answerSdp: body.sdp ?? baseThread.callSession.answerSdp,
-        updatedAt: now,
-      };
-      baseThread.lastActivityAt = now;
-      await savePrivateThread(baseThread);
-      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
-    }
-
-    if (body.action === "ice" && baseThread.callSession && body.candidate) {
-      if (body.speaker === "dolly") {
-        baseThread.callSession.dollyCandidates.push(body.candidate);
-      } else {
-        baseThread.callSession.fanCandidates.push(body.candidate);
-      }
-      baseThread.callSession.updatedAt = now;
-      await savePrivateThread(baseThread);
-      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
-    }
-
-    if (body.action === "subtitle" && baseThread.callSession && body.text) {
+    // 1. Atomic live translated subtitle/in-call chat (works anytime during call!)
+    if (body.action === "subtitle" && body.text?.trim()) {
       const speaker = body.speaker === "dolly" ? "dolly" : "fan";
       const sourceLang: SupportedLang =
         speaker === "dolly" ? "th" : body.sourceLang ?? baseThread.fan.lang;
       const targetLang: SupportedLang =
         speaker === "dolly" ? baseThread.fan.lang : "th";
 
+      const cleanText = body.text.trim().slice(0, 400);
       const tr = await translateText({
-        text: body.text.trim().slice(0, 400),
+        text: cleanText,
         sourceLang,
         targetLang,
       });
@@ -143,19 +95,90 @@ export async function POST(req: NextRequest) {
       const sub: LiveCallSubtitle = {
         id: `sub_${crypto.randomBytes(5).toString("hex")}`,
         speaker,
-        originalText: body.text.trim().slice(0, 400),
-        translatedText: tr.translatedText || body.text.trim(),
+        originalText: cleanText,
+        translatedText: tr.translatedText || cleanText,
         sourceLang,
         targetLang,
         createdAt: now,
       };
 
-      baseThread.callSession.subtitles.push(sub);
-      baseThread.callSession.updatedAt = now;
-      await savePrivateThread(baseThread);
-      return NextResponse.json({ ok: true, subtitle: sub, callSession: baseThread.callSession });
+      const subtitles = await appendCallSubtitle(fanId, sub);
+      return NextResponse.json({
+        ok: true,
+        subtitle: sub,
+        subtitles,
+      });
     }
 
+    // 2. Request outgoing call (registers caller's live PeerJS ID & rings peer!)
+    if (body.action === "request") {
+      const caller = body.speaker === "dolly" ? "dolly" : "fan";
+      baseThread.callSession = {
+        callId: `call_${crypto.randomBytes(5).toString("hex")}`,
+        fanId,
+        initiatedBy: caller,
+        callerPeerId: body.peerId?.trim().slice(0, 120),
+        calleePeerId: undefined,
+        status: "ringing",
+        startedAt: now,
+        updatedAt: now,
+        fanCandidates: [],
+        dollyCandidates: [],
+        subtitles: [],
+      };
+      baseThread.lastActivityAt = now;
+      await Promise.all([
+        savePrivateThread(baseThread),
+        clearCallSubtitles(fanId),
+      ]);
+
+      const siteUrl =
+        process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
+        "https://vj-dolly.vercel.app";
+
+      if (caller === "dolly") {
+        await Promise.allSettled([
+          sendFanPersonalPush({
+            fanId,
+            title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
+            body: "แตะเพื่อรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย",
+            url: `${siteUrl}/chat`,
+            tag: "vj-dolly-incoming-call",
+          }),
+          notifyTelegramFan({
+            fanId,
+            title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
+            body: "แตะปุ่มด้านล่างเพื่อเปิดรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย!",
+            url: `${siteUrl}/chat`,
+            buttonLabel: "📹 รับสายวิดีโอคอลเลย",
+          }),
+        ]);
+      } else {
+        await notifyTelegramAdmins({
+          title: `📞 ${baseThread.fan.name} กำลังวิดีโอคอลหาดอลลี่!`,
+          body: "แตะปุ่มด้านล่างเพื่อเปิดหน้า Admin รับสายวิดีโอคอล (กล้องหน้าเนียน 9:16)",
+          url: `${siteUrl}/admin`,
+          buttonLabel: "📹 เปิดหน้า Admin รับสาย",
+        }).catch(() => {});
+      }
+
+      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
+    }
+
+    // 3. Accept incoming call (registers callee PeerJS ID & marks call active!)
+    if (body.action === "accept" && baseThread.callSession) {
+      baseThread.callSession = {
+        ...baseThread.callSession,
+        status: "active",
+        calleePeerId: body.peerId?.trim().slice(0, 120),
+        updatedAt: now,
+      };
+      baseThread.lastActivityAt = now;
+      await savePrivateThread(baseThread);
+      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
+    }
+
+    // 4. End call cleanly
     if (body.action === "end" && baseThread.callSession) {
       baseThread.callSession = {
         ...baseThread.callSession,
@@ -166,7 +189,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, callSession: baseThread.callSession });
     }
 
-    return NextResponse.json({ ok: true, callSession: baseThread.callSession ?? null });
+    return NextResponse.json({
+      ok: true,
+      callSession: baseThread.callSession ?? null,
+    });
   } catch {
     return NextResponse.json({ error: "Call signaling error" }, { status: 500 });
   }

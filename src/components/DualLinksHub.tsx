@@ -262,6 +262,38 @@ export function DualLinksHub({ liveStatus }: DualLinksHubProps) {
                   </a>
                 );
               })}
+
+              {/* Official Telegram LIVE Alert Bot (@Family_Dolly_bot) */}
+              <a
+                id="link-telegram-live-bot"
+                href="https://t.me/Family_Dolly_bot"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center justify-between gap-3 rounded-2xl border border-[#2AABEE]/40 bg-[#2AABEE]/12 p-4 transition-all duration-200 hover:border-[#2AABEE] hover:bg-[#2AABEE]/22"
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2AABEE]/25 text-lg">
+                    ✈️
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-bold text-[#fff5f9]">
+                        Telegram แจ้งเตือนไลฟ์สด
+                      </span>
+                      <span className="rounded-full bg-[#2AABEE]/25 px-2 py-0.5 text-[10px] font-bold text-[#7dd3fc]">
+                        LIVE Bot
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-[#bae6fd]/90">
+                      เด้งเตือนทันทีเมื่อ VJ Dolly หรือห้อง TOP-1919 ขึ้นไลฟ์
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-[#7dd3fc]">
+                      @Family_Dolly_bot
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-[#7dd3fc] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
+              </a>
             </div>
           </div>
 

@@ -35,6 +35,8 @@ export interface VideoCallSession {
   callId: string;
   fanId: string;
   initiatedBy?: "fan" | "dolly";
+  callerPeerId?: string;
+  calleePeerId?: string;
   status: "idle" | "ringing" | "active" | "ended";
   startedAt: string;
   updatedAt: string;
@@ -169,4 +171,35 @@ export async function incrementAppDownloadsCount(): Promise<number> {
   stats.downloadsCount = (stats.downloadsCount || BASELINE_DOWNLOADS) + 1;
   await writeCloudDoc(STATS_DOC_KEY, stats);
   return stats.downloadsCount;
+}
+
+function getCallSubDocKey(fanId: string): string {
+  const safe = fanId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
+  return `call-subs-${safe}`;
+}
+
+export async function getCallSubtitles(
+  fanId: string
+): Promise<LiveCallSubtitle[]> {
+  if (!fanId) return [];
+  const doc = await readCloudDoc<{ items: LiveCallSubtitle[] }>(
+    getCallSubDocKey(fanId),
+    { items: [] }
+  );
+  return Array.isArray(doc.items) ? doc.items : [];
+}
+
+export async function appendCallSubtitle(
+  fanId: string,
+  subtitle: LiveCallSubtitle
+): Promise<LiveCallSubtitle[]> {
+  const existing = await getCallSubtitles(fanId);
+  const next = [...existing.slice(-39), subtitle];
+  await writeCloudDoc(getCallSubDocKey(fanId), { items: next });
+  return next;
+}
+
+export async function clearCallSubtitles(fanId: string): Promise<void> {
+  if (!fanId) return;
+  await writeCloudDoc(getCallSubDocKey(fanId), { items: [] });
 }

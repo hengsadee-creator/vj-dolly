@@ -433,6 +433,17 @@ export function FirstVisitGate({
                         </button>
                       )}
 
+                      <a
+                        href={`https://t.me/Family_Dolly_bot?start=fan_${encodeURIComponent(
+                          effectiveFanId
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#2AABEE]/50 bg-[#2AABEE]/18 px-3.5 py-2 text-xs font-semibold text-[#bae6fd] transition-colors hover:bg-[#2AABEE] hover:text-white"
+                      >
+                        <span>✈️ Telegram (@Family_Dolly_bot)</span>
+                      </a>
+
                       <button
                         type="button"
                         onClick={downloadDailyLiveCalendarIcs}
