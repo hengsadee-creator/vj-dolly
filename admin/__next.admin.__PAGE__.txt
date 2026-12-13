@@ -1,0 +1,61 @@
+1:"$Sreact.fragment"
+3:"/vj-dolly/_next/static/chunks/2toi43wi7vl42.js"
+4:"/vj-dolly/_next/static/chunks/1a_t_aswscq6z.js"
+5:"/vj-dolly/_next/static/chunks/2rd_bzatvu-8f.js"
+6:"/vj-dolly/_next/static/chunks/101c68cbm3tin.js"
+7:"LanguageProvider"
+8:I[81917,["$3","$4","$5","$6"],"$7"]
+9:I[32341,["$3","$4","$5","$6"],"AuthProvider"]
+a:I[44768,["$3","$4","$5","$6"],"PortalShell"]
+b:I[39756,["$3","$4","$5","$6"],"default"]
+c:I[37457,["$3","$4","$5","$6"],"default"]
+13:"/vj-dolly/_next/static/chunks/3x2pcglnsh65n.js"
+14:I[69830,["$3","$4","$5","$6","$13"],"DollyAdminView"]
+15:I[97367,["$3","$4","$5","$6"],"OutletBoundary"]
+16:"$Sreact.suspense"
+19:"ViewportBoundary"
+1a:I[97367,["$3","$4","$5","$6"],"$19"]
+1b:"MetadataBoundary"
+1c:I[97367,["$3","$4","$5","$6"],"$1b"]
+:HL["/vj-dolly/_next/static/chunks/3run70o-icved.css","style"]
+2:T544,{"@context":"https://schema.org","@graph":[{"@type":"Person","@id":"https://hengsadee-creator.github.io/vj-dolly/#vj-dolly","name":"VJ Dolly","alternateName":["Dolly","ดอลลี่","VJ ดอลลี่","@naomimouymumu","naomimouymumu"],"jobTitle":"Dance VJ Thailand","description":"Hi! I'm Dolly 🇹🇭 Dance VJ Thailand. Love dancing & having fun! Come support & vibe with me 💕","nationality":"Thai","url":"https://hengsadee-creator.github.io/vj-dolly","image":"https://hengsadee-creator.github.io/vj-dolly/moments/dolly-05.jpg","memberOf":{"@type":"Organization","name":"TOP-1919 / top 191","url":"https://www.tiktok.com/@top1919s"},"sameAs":["https://www.tiktok.com/@naomimouymumu","https://www.tiktok.com/@naomimouymumu/live","https://www.lemon8-app.com/Dolly","https://www.tiktok.com/@top1919s"]},{"@type":"WebSite","@id":"https://hengsadee-creator.github.io/vj-dolly/#website","url":"https://hengsadee-creator.github.io/vj-dolly","name":"VJ Dolly — Official Moments & Global Fan Portal","description":"Official multi-page website, installable Web App (PWA), live schedule, and photo gallery for VJ Dolly (@naomimouymumu), Dance VJ Thailand under @TOP-1919 / top 191.","inLanguage":["en","th","zh","ja","ko","vi","id","zh-TW","ms","tl","es","lo"],"publisher":{"@id":"https://hengsadee-creator.github.io/vj-dolly/#vj-dolly"}}]}e:X
+11:X
+11:C
+12:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[["$","$L14",null,{}],[["$","script","script-0",{"src":"/vj-dolly/_next/static/chunks/3x2pcglnsh65n.js","async":true}]],["$","$L15",null,{"children":["$","$16",null,{"name":"Next.MetadataOutlet","children":"$@17"}]}]]}],"p":"$@18","v":null,"s":"$e"}}]]
+f:[["children",{"s":"admin","h":96,"d":{"r":["$","$1","c",{"children":[null,["$","$Lb",null,{"parallelRouterKey":"children","template":["$","$Lc",null,{}]}]]}],"p":"$@10","v":"$11","s":"$e"},"c":"$Q12"}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/vj-dolly/_next/static/chunks/3run70o-icved.css","precedence":"next"}],["$","script","script-0",{"src":"/vj-dolly/_next/static/chunks/2toi43wi7vl42.js","async":true}],["$","script","script-1",{"src":"/vj-dolly/_next/static/chunks/1a_t_aswscq6z.js","async":true}],["$","script","script-2",{"src":"/vj-dolly/_next/static/chunks/2rd_bzatvu-8f.js","async":true}],["$","script","script-3",{"src":"/vj-dolly/_next/static/chunks/101c68cbm3tin.js","async":true}]],["$","html",null,{"lang":"en","className":"_0L62yW_variable NvDOGq_variable WpRgNG_variable f2uVBG_variable antialiased","children":["$","body",null,{"className":"min-h-dvh","children":[["$","script",null,{"type":"application/ld+json","dangerouslySetInnerHTML":{"__html":"$2"}}],["$","$L8",null,{"children":["$","$L9",null,{"children":["$","$La",null,{"children":["$","$Lb",null,{"parallelRouterKey":"children","template":["$","$Lc",null,{}],"notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]]}]}]}]}]]}]}]]}],"p":"$@d","v":null,"s":"$e"},"c":"$Qf"},"h":{"r":["$","$1","h",{"children":[null,["$","$L1a",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#09090D"}]]}],["$","$L1c",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$16",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"VJ Dolly Admin Inbox & Video Call Studio | VJ Dolly Official"}],["$","meta","1",{"name":"description","content":"Hi! I'm Dolly 🇹🇭 Dance VJ Thailand. Love dancing & having fun! Come support & vibe with me 💕 Daily Live 04:00 - 08:00 AM ICT (UTC+7) under @TOP-1919 / top 191."}],"$L1d","$L1e","$L1f","$L20","$L21","$L22","$L23","$L24","$L25","$L26","$L27","$L28","$L29","$L2a","$L2b","$L2c","$L2d","$L2e","$L2f","$L30","$L31","$L32","$L33","$L34","$L35"]}]}],null]}],"$L36"]}],"p":"$@37","v":null,"s":"$e"}},"u":"$@38","b":"KPgtjsz-OetDG_bhYUU35"}
+39:I[27201,["$3","$4","$5","$6"],"IconMark"]
+17:null
+1d:["$","link","2",{"rel":"author","href":"https://www.tiktok.com/@naomimouymumu"}]
+1e:["$","meta","3",{"name":"author","content":"VJ Dolly"}]
+1f:["$","link","4",{"rel":"manifest","href":"/vj-dolly/manifest.webmanifest"}]
+20:["$","meta","5",{"name":"keywords","content":"VJ Dolly,Dolly Thailand,Dance VJ Thailand,naomimouymumu,@naomimouymumu,TOP-1919,top 191,@top1919s,TikTok Dance VJ,ดอลลี่ วีเจ,วีเจดอลลี่,VJ Dolly Official Moments,Lemon8 Dolly"}]
+21:["$","meta","6",{"name":"creator","content":"VJ Dolly"}]
+22:["$","meta","7",{"name":"robots","content":"noindex, nofollow"}]
+23:["$","meta","8",{"name":"mobile-web-app-capable","content":"yes"}]
+24:["$","meta","9",{"name":"apple-mobile-web-app-title","content":"VJ Dolly"}]
+25:["$","meta","10",{"name":"apple-mobile-web-app-status-bar-style","content":"black-translucent"}]
+26:["$","meta","11",{"property":"og:title","content":"VJ Dolly — Official Moments & Global Fan Portal"}]
+27:["$","meta","12",{"property":"og:description","content":"Hi! I'm Dolly 🇹🇭 Dance VJ Thailand. Love dancing & having fun! Come support & vibe with me 💕"}]
+28:["$","meta","13",{"property":"og:site_name","content":"VJ Dolly Official"}]
+29:["$","meta","14",{"property":"og:image","content":"https://hengsadee-creator.github.io/vj-dolly/vj-dolly/moments/dolly-05.jpg"}]
+2a:["$","meta","15",{"property":"og:image:width","content":"1080"}]
+2b:["$","meta","16",{"property":"og:image:height","content":"1440"}]
+2c:["$","meta","17",{"property":"og:image:alt","content":"VJ Dolly Official Portrait"}]
+2d:["$","meta","18",{"property":"og:type","content":"website"}]
+2e:["$","meta","19",{"name":"twitter:card","content":"summary_large_image"}]
+2f:["$","meta","20",{"name":"twitter:title","content":"VJ Dolly — Official Moments"}]
+30:["$","meta","21",{"name":"twitter:description","content":"Hi! I'm Dolly 🇹🇭 Dance VJ Thailand. Love dancing & having fun! Come support & vibe with me 💕"}]
+31:["$","meta","22",{"name":"twitter:image","content":"https://hengsadee-creator.github.io/vj-dolly/vj-dolly/moments/dolly-05.jpg"}]
+32:["$","link","23",{"rel":"icon","href":"/vj-dolly/icons/icon-192.png","sizes":"192x192","type":"image/png"}]
+33:["$","link","24",{"rel":"icon","href":"/vj-dolly/icons/icon-512.png","sizes":"512x512","type":"image/png"}]
+34:["$","link","25",{"rel":"apple-touch-icon","href":"/vj-dolly/icons/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]
+35:["$","$L39","26",{}]
+36:["$","meta",null,{"name":"next-size-adjust","content":""}]
+e:300
+38:true
+e:C
+10:"$undefined"
+d:"$undefined"
+37:"$undefined"
+18:"$undefined"

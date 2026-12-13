@@ -1,0 +1,5 @@
+User-Agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://hengsadee-creator.github.io/vj-dolly/sitemap.xml
