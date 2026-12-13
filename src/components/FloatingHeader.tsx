@@ -2,24 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { BellRing, Check, ChevronDown, Download, Globe } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  ChevronDown,
+  Globe,
+  Settings2,
+} from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
+import { useAuth } from "@/context/AuthContext";
 import { LANGUAGE_OPTIONS } from "@/i18n/dictionaries";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 interface FloatingHeaderProps {
   isLive?: boolean;
-  isStandalone?: boolean;
-  onQuickInstall?: () => void;
+  onOpenSettings: (step?: 1 | 2 | 3) => void;
 }
 
 export function FloatingHeader({
   isLive = false,
-  isStandalone = false,
-  onQuickInstall,
+  onOpenSettings,
 }: FloatingHeaderProps) {
+  const pathname = usePathname();
   const { lang, dict, currentOption, setLanguage } = useLanguage();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -40,15 +49,24 @@ export function FloatingHeader({
     };
   }, []);
 
+  const normalizedPath = pathname?.replace(/\/$/, "") || "/";
+  const navItems = [
+    { href: "/", label: dict.nav.home },
+    { href: "/about", label: dict.nav.about },
+    { href: "/schedule", label: dict.nav.schedule, hasLiveDot: true },
+    { href: "/links", label: dict.nav.links },
+    { href: "/moments", label: dict.nav.moments },
+  ];
+
   return (
     <header className="fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:top-5 sm:px-6">
       <nav
         aria-label="Primary Navigation"
-        className="glass-dolly-pill flex w-full max-w-4xl items-center justify-between gap-2 rounded-full px-2.5 py-2 sm:px-3.5"
+        className="glass-dolly-pill flex w-full max-w-5xl items-center justify-between gap-2 rounded-full px-2.5 py-2 sm:px-3.5"
       >
         {/* Left: Mini Idol Identity */}
-        <a
-          href="#top"
+        <Link
+          href="/"
           className="group flex items-center gap-2.5 rounded-full pr-1 transition-opacity hover:opacity-90"
         >
           <div className="relative h-8 w-8 overflow-hidden rounded-full border border-[#ffb6d9]/45">
@@ -64,57 +82,63 @@ export function FloatingHeader({
             <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.12em] text-[#fff5f9]">
               DOLLY
             </span>
-            <span className="hidden font-[family-name:var(--font-editorial)] text-xs italic text-[#ffb6d9]/80 md:inline">
+            <span className="hidden font-[family-name:var(--font-editorial)] text-xs italic text-[#ffb6d9]/80 lg:inline">
               Thailand
             </span>
           </div>
-        </a>
+        </Link>
 
-        {/* Center: Minimal Anchor Links (Desktop/Tablet) */}
-        <div className="hidden items-center gap-0.5 sm:flex">
-          <a
-            href="#schedule"
-            className="rounded-full px-3 py-1.5 text-xs font-medium text-[#d4c2cc] transition-colors hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
-          >
-            {dict.nav.schedule}
-          </a>
-          <a
-            href="#alerts"
-            className="relative inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[#d4c2cc] transition-colors hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
-          >
-            <BellRing className="h-3.5 w-3.5 text-[#ff4d94]" />
-            <span>{dict.nav.alerts}</span>
-            {isLive && (
-              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#ff4d94]" />
-            )}
-          </a>
-          <a
-            href="#links"
-            className="rounded-full px-3 py-1.5 text-xs font-medium text-[#d4c2cc] transition-colors hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
-          >
-            {dict.nav.links}
-          </a>
-          <a
-            href="#moments"
-            className="rounded-full px-3 py-1.5 text-xs font-medium text-[#d4c2cc] transition-colors hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
-          >
-            {dict.nav.moments}
-          </a>
+        {/* Center: Multi-Page SEO Navigation Links (Desktop/Tablet) */}
+        <div className="hidden items-center gap-0.5 md:flex">
+          {navItems.map((item) => {
+            const isActive =
+              item.href === "/"
+                ? normalizedPath === "/" || normalizedPath === "/vj-dolly"
+                : normalizedPath.endsWith(item.href);
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`relative inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  isActive
+                    ? "bg-[#ff4d94]/22 font-semibold text-[#fff5f9]"
+                    : "text-[#d4c2cc] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
+                }`}
+              >
+                {item.hasLiveDot && (
+                  <BellRing className="h-3 w-3 text-[#ff4d94]" />
+                )}
+                <span>{item.label}</span>
+                {item.hasLiveDot && isLive && (
+                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#ff4d94]" />
+                )}
+              </Link>
+            );
+          })}
         </div>
 
-        {/* Right: Quick Get App Pill + Persistent Globe Language Switcher */}
+        {/* Right: Settings/App/Gmail Button + Persistent 12-Language Switcher */}
         <div className="flex items-center gap-1.5">
-          {!isStandalone && (
-            <button
-              id="header-install-app-btn"
-              type="button"
-              onClick={onQuickInstall}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/45 bg-[#ff4d94]/18 px-2.5 py-1.5 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{dict.nav.installApp}</span>
-            </button>
-          )}
+          <button
+            id="header-settings-btn"
+            type="button"
+            onClick={() => onOpenSettings(3)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/16 px-2.5 py-1.5 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
+          >
+            {user?.mode === "google" ? (
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#ff4d94] text-[9px] font-bold text-white">
+                {user.name.slice(0, 1).toUpperCase()}
+              </span>
+            ) : (
+              <Settings2 className="h-3.5 w-3.5" />
+            )}
+            <span className="max-w-[78px] truncate">
+              {user?.mode === "google"
+                ? user.name.split(" ")[0]
+                : dict.nav.settings}
+            </span>
+          </button>
 
           <div ref={menuRef} className="relative">
             <button
@@ -144,7 +168,7 @@ export function FloatingHeader({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.96 }}
                   transition={{ duration: 0.18 }}
-                  className="glass-dolly-pill absolute right-0 mt-2.5 w-52 overflow-hidden rounded-2xl p-1.5 shadow-2xl"
+                  className="glass-dolly-pill absolute right-0 mt-2.5 max-h-80 w-56 overflow-y-auto rounded-2xl p-1.5 shadow-2xl"
                 >
                   {LANGUAGE_OPTIONS.map((option) => {
                     const active = option.code === lang;

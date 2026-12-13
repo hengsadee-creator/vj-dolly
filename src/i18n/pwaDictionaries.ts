@@ -1,7 +1,9 @@
-import type { Dictionary, SupportedLang } from "./types";
+import type { Dictionary } from "./types";
+
+type CoreLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
 
 export const PWA_NAV_EXTRA: Record<
-  SupportedLang,
+  CoreLang,
   Pick<Dictionary["nav"], "home" | "alerts" | "installApp">
 > = {
   en: { home: "Home", alerts: "Alerts", installApp: "Get App" },
@@ -14,7 +16,7 @@ export const PWA_NAV_EXTRA: Record<
 };
 
 export const COIN_SUPPORT_COPY: Record<
-  SupportedLang,
+  CoreLang,
   { title: string; subtitle: string }
 > = {
   en: {
@@ -47,7 +49,7 @@ export const COIN_SUPPORT_COPY: Record<
   },
 };
 
-export const PWA_DICTIONARIES: Record<SupportedLang, Dictionary["pwa"]> = {
+export const PWA_DICTIONARIES: Record<CoreLang, Dictionary["pwa"]> = {
   en: {
     eyebrow: "WEB APP & LIVE ALERTS",
     title: "Install App & Never Miss a Live",

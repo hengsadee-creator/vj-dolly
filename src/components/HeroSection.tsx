@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowDownRight, ExternalLink, Radio, Sparkles } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
@@ -166,13 +167,13 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
               <ExternalLink className="h-3.5 w-3.5 opacity-85" />
             </a>
 
-            <a
-              href="#moments"
+            <Link
+              href="/moments"
               className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/22 bg-[#16121c]/75 px-6 py-3.5 text-sm font-medium text-[#f5e3ed] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
             >
               <span>{dict.hero.exploreMoments}</span>
               <ArrowDownRight className="h-4 w-4 text-[#ffb6d9]" />
-            </a>
+            </Link>
           </div>
         </motion.div>
 

@@ -10,7 +10,6 @@ import {
   Check,
   CheckCircle2,
   Download,
-  ExternalLink,
   Radio,
   Share,
   Smartphone,
@@ -18,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/i18n/LanguageContext";
 import {
   ALERT_PREFS_EVENT,
@@ -26,24 +26,12 @@ import {
   downloadDailyLiveCalendarIcs,
   isNotificationSupported,
   sendDeviceLiveNotification,
+  sendServerTestPush,
+  subscribeToBackgroundWebPush,
+  syncPushPreferencesToServer,
   type AlertPreferences,
-  type BeforeInstallPromptEvent,
-  type DevicePlatform,
 } from "@/lib/pwa";
-import type { LiveStatusResponse } from "@/lib/tiktok-live";
-
-interface PwaInstallAlertHubProps {
-  platform: DevicePlatform;
-  isStandalone: boolean;
-  deferredPrompt: BeforeInstallPromptEvent | null;
-  liveStatus: LiveStatusResponse;
-  onTriggerNativeInstall: () => Promise<boolean>;
-  onInAppLiveToast: (payload: {
-    title: string;
-    body: string;
-    url: string;
-  }) => void;
-}
+import { usePortal } from "./PortalShell";
 
 function subscribeAlertPrefs(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -69,15 +57,18 @@ function getServerAlertPrefsSnapshot(): string {
   return JSON.stringify(DEFAULT_ALERT_PREFS);
 }
 
-export function PwaInstallAlertHub({
-  platform,
-  isStandalone,
-  deferredPrompt,
-  liveStatus,
-  onTriggerNativeInstall,
-  onInAppLiveToast,
-}: PwaInstallAlertHubProps) {
-  const { dict } = useLanguage();
+export function PwaInstallAlertHub() {
+  const { lang, dict, onboarding } = useLanguage();
+  const { user } = useAuth();
+  const {
+    platform,
+    isStandalone,
+    deferredPrompt,
+    liveStatus,
+    triggerNativeInstall,
+    showLiveToast,
+  } = usePortal();
+
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [notifPermission, setNotifPermission] = useState<
     NotificationPermission | "unsupported"
@@ -85,6 +76,7 @@ export function PwaInstallAlertHub({
     if (!isNotificationSupported()) return "unsupported";
     return Notification.permission;
   });
+  const [serverPushActive, setServerPushActive] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const rawPrefs = useSyncExternalStore(
@@ -110,11 +102,17 @@ export function PwaInstallAlertHub({
       // Ignore storage errors
     }
     window.dispatchEvent(new Event(ALERT_PREFS_EVENT));
+    void syncPushPreferencesToServer({
+      lang,
+      prefs: next,
+      userEmail: user?.email,
+      userName: user?.name,
+    });
   };
 
   const handleInstallClick = async () => {
     if (deferredPrompt) {
-      const accepted = await onTriggerNativeInstall();
+      const accepted = await triggerNativeInstall();
       if (accepted) return;
     }
     setShowGuideModal(true);
@@ -129,21 +127,28 @@ export function PwaInstallAlertHub({
       return;
     }
 
-    try {
-      const result = await Notification.requestPermission();
-      setNotifPermission(result);
-      if (result === "granted") {
-        await sendDeviceLiveNotification({
-          title: dict.pwa.liveToastDollyTitle,
-          body: dict.pwa.alertsCardDesc,
-          url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
-          tag: "vj-dolly-welcome-alert",
-        });
-        setStatusFeedback(dict.pwa.alertsEnabledBadge);
-        window.setTimeout(() => setStatusFeedback(null), 3500);
-      }
-    } catch {
-      setNotifPermission("denied");
+    const res = await subscribeToBackgroundWebPush({
+      lang,
+      prefs,
+      userEmail: user?.email,
+      userName: user?.name,
+    });
+
+    setNotifPermission(res.permission);
+    if (res.permission === "granted") {
+      setServerPushActive(res.subscribedToServer);
+      await sendDeviceLiveNotification({
+        title: dict.pwa.liveToastDollyTitle,
+        body: dict.pwa.alertsCardDesc,
+        url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
+        tag: "vj-dolly-welcome-alert",
+      });
+      setStatusFeedback(
+        res.subscribedToServer
+          ? onboarding.bgPushActiveBadge
+          : onboarding.bgPushServerPending
+      );
+      window.setTimeout(() => setStatusFeedback(null), 5000);
     }
   };
 
@@ -159,15 +164,20 @@ export function PwaInstallAlertHub({
       ? `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`
       : `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`;
 
-    // Always show sleek in-app live notification banner immediately
-    onInAppLiveToast({ title, body, url });
+    showLiveToast({ title, body, url });
 
-    // Also fire real OS / phone notification if permission is granted (or ask once)
-    if (isNotificationSupported()) {
+    // Try genuine server-side VAPID background push first; fallback to local Service Worker notification
+    const pushedViaServer = await sendServerTestPush(channel, lang);
+    if (!pushedViaServer && isNotificationSupported()) {
       if (Notification.permission === "default") {
-        const perm = await Notification.requestPermission();
-        setNotifPermission(perm);
-        if (perm === "granted") {
+        const res = await subscribeToBackgroundWebPush({
+          lang,
+          prefs,
+          userEmail: user?.email,
+          userName: user?.name,
+        });
+        setNotifPermission(res.permission);
+        if (res.permission === "granted") {
           await sendDeviceLiveNotification({
             title,
             body,
@@ -192,9 +202,8 @@ export function PwaInstallAlertHub({
   return (
     <section
       id="alerts"
-      className="mx-auto mt-16 w-full max-w-6xl px-4 sm:mt-24 sm:px-6"
+      className="mx-auto mt-14 w-full max-w-6xl px-4 sm:mt-20 sm:px-6"
     >
-      {/* Section Heading */}
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -234,7 +243,6 @@ export function PwaInstallAlertHub({
           />
 
           <div className="relative">
-            {/* App Icon Preview + Badge */}
             <div className="flex items-center gap-4">
               <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[18px] border-2 border-[#ffb6d9]/45 shadow-[0_12px_30px_-8px_rgba(255,46,136,0.6)]">
                 <Image
@@ -268,7 +276,6 @@ export function PwaInstallAlertHub({
               {dict.pwa.installCardDesc}
             </p>
 
-            {/* TikTok In-App Browser Smart Tip */}
             {platform === "tiktok-inapp" && (
               <div className="mt-4 rounded-2xl border border-[#ff4d94]/40 bg-[#ff4d94]/14 px-4 py-3 text-xs leading-relaxed text-[#ffd6e9]">
                 {dict.pwa.tiktokInAppHint}
@@ -304,7 +311,7 @@ export function PwaInstallAlertHub({
           </div>
         </motion.div>
 
-        {/* CARD 2: REAL-TIME PHONE LIVE NOTIFICATION CENTER */}
+        {/* CARD 2: BACKGROUND WEB PUSH LIVE NOTIFICATION CENTER */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -319,10 +326,10 @@ export function PwaInstallAlertHub({
               </div>
               <div>
                 <h3 className="font-[family-name:var(--font-display)] text-xl font-bold text-[#fff5f9]">
-                  {dict.pwa.alertsCardTitle}
+                  {onboarding.bgPushTitle}
                 </h3>
                 <p className="mt-0.5 text-xs text-[#b6a3ae]">
-                  {dict.pwa.alertsCardDesc}
+                  {onboarding.bgPushDesc}
                 </p>
               </div>
             </div>
@@ -330,7 +337,9 @@ export function PwaInstallAlertHub({
             {notifPermission === "granted" ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
                 <Check className="h-3.5 w-3.5" />
-                {dict.pwa.alertsEnabledBadge}
+                {serverPushActive
+                  ? onboarding.bgPushActiveBadge
+                  : dict.pwa.alertsEnabledBadge}
               </span>
             ) : (
               <button
@@ -340,12 +349,11 @@ export function PwaInstallAlertHub({
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/60 bg-[#ff4d94]/22 px-4 py-2 text-xs font-semibold text-[#fff5f9] transition-all hover:bg-[#ff4d94] hover:text-white"
               >
                 <Bell className="h-3.5 w-3.5" />
-                <span>{dict.pwa.enableAlertsBtn}</span>
+                <span>{onboarding.bgPushEnableBtn}</span>
               </button>
             )}
           </div>
 
-          {/* Real-Time Channel Live Indicator Pills */}
           <div className="mt-4 flex flex-wrap gap-2">
             <a
               href={liveStatus.dolly.liveUrl}
@@ -394,7 +402,6 @@ export function PwaInstallAlertHub({
             </a>
           </div>
 
-          {/* iOS Safari or Blocked Permission Helper */}
           {platform === "ios-safari" && !isStandalone && (
             <p className="mt-3 rounded-2xl border border-[#ffb6d9]/16 bg-[#14101c]/80 px-3.5 py-2.5 text-xs text-[#ffd6e9]">
               💡 {dict.pwa.alertsIosInstallFirst}
@@ -406,7 +413,6 @@ export function PwaInstallAlertHub({
             </p>
           )}
 
-          {/* 3 Granular Alert Toggles */}
           <div className="mt-4 space-y-2.5">
             {(
               [
@@ -461,13 +467,12 @@ export function PwaInstallAlertHub({
             })}
           </div>
 
-          {/* Interactive Test Alert Buttons + Universal Phone Calendar Alarm */}
           <div className="mt-5 flex flex-col gap-2.5">
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 id="test-dolly-live-alert-btn"
                 type="button"
-                onClick={() => handleTestAlert("dolly")}
+                onClick={() => void handleTestAlert("dolly")}
                 className="flex items-center justify-center gap-2 rounded-2xl border border-[#ff4d94]/35 bg-[#ff4d94]/12 px-4 py-2.5 text-xs font-semibold text-[#ffd6e9] transition-all hover:border-[#ff4d94] hover:bg-[#ff4d94]/22 hover:text-white"
               >
                 <Radio className="h-3.5 w-3.5 text-[#ff4d94]" />
@@ -477,7 +482,7 @@ export function PwaInstallAlertHub({
               <button
                 id="test-room-live-alert-btn"
                 type="button"
-                onClick={() => handleTestAlert("room")}
+                onClick={() => void handleTestAlert("room")}
                 className="flex items-center justify-center gap-2 rounded-2xl border border-[#ffb6d9]/20 bg-[#15111d]/85 px-4 py-2.5 text-xs font-semibold text-[#e6d2dd] transition-all hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/14 hover:text-white"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#ffb6d9]" />
@@ -502,7 +507,7 @@ export function PwaInstallAlertHub({
         </motion.div>
       </div>
 
-      {/* Cross-Platform Install Instructions Modal (iOS Safari + Android) */}
+      {/* Cross-Platform Install Guide Modal */}
       <AnimatePresence>
         {showGuideModal && (
           <motion.div
@@ -551,7 +556,6 @@ export function PwaInstallAlertHub({
                 </div>
               </div>
 
-              {/* iPhone / iPad Steps */}
               <div className="mt-5 rounded-2xl border border-[#ffb6d9]/16 bg-[#13101a]/85 p-4">
                 <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#ffb6d9] uppercase">
                   <Share className="h-3.5 w-3.5 text-[#ff4d94]" />
@@ -564,7 +568,6 @@ export function PwaInstallAlertHub({
                 </ul>
               </div>
 
-              {/* Android Steps */}
               <div className="mt-3 rounded-2xl border border-[#ffb6d9]/16 bg-[#13101a]/85 p-4">
                 <p className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#ffb6d9] uppercase">
                   <Smartphone className="h-3.5 w-3.5 text-[#ff4d94]" />
@@ -582,7 +585,6 @@ export function PwaInstallAlertHub({
                 className="btn-dolly-primary mt-5 flex w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold"
               >
                 <span>{dict.pwa.gotItButton}</span>
-                <ExternalLink className="hidden" />
               </button>
             </motion.div>
           </motion.div>

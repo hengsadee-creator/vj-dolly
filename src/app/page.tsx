@@ -1,37 +1,17 @@
-import { DollyPortalClient } from "@/components/DollyPortalClient";
+import type { Metadata } from "next";
+import { HomePortalView } from "@/components/HomePortalView";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { fetchDriveMoments } from "@/lib/drive";
-import { getLiveStatus, type LiveStatusResponse } from "@/lib/tiktok-live";
+
+export const metadata: Metadata = {
+  title: `${PROFILE_CONFIG.stageName} (@${PROFILE_CONFIG.tiktokUsername}) — Official Moments, Live Schedule & Global Fan App`,
+  description: `Official website of ${PROFILE_CONFIG.stageName} (Dolly, Dance VJ Thailand under ${PROFILE_CONFIG.agencyDisplayName}). Watch daily TikTok LIVE 04:00–08:00 AM ICT, browse Official Moments, install the Web App & get live alerts.`,
+  alternates: {
+    canonical: "/",
+  },
+};
 
 export default async function HomePage() {
-  const isStaticExport = process.env.STATIC_EXPORT === "true";
-
   const initialMoments = await fetchDriveMoments();
-
-  const initialLiveStatus: LiveStatusResponse = isStaticExport
-    ? {
-        isLive: false,
-        activeChannel: "none",
-        dolly: {
-          username: PROFILE_CONFIG.tiktokUsername,
-          isLive: false,
-          liveUrl: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
-        },
-        room: {
-          username: PROFILE_CONFIG.agencyTiktokUsername,
-          isLive: false,
-          liveUrl: `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`,
-        },
-        checkedAt: new Date().toISOString(),
-        source: "fallback",
-        cacheTtlSeconds: 60,
-      }
-    : await getLiveStatus();
-
-  return (
-    <DollyPortalClient
-      initialMoments={initialMoments}
-      initialLiveStatus={initialLiveStatus}
-    />
-  );
+  return <HomePortalView initialMoments={initialMoments} />;
 }

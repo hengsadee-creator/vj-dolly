@@ -1,4 +1,16 @@
-export type SupportedLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
+export type SupportedLang =
+  | "en"
+  | "th"
+  | "zh"
+  | "zh-TW"
+  | "ja"
+  | "ko"
+  | "vi"
+  | "id"
+  | "ms"
+  | "tl"
+  | "es"
+  | "lo";
 
 export interface LanguageOption {
   code: SupportedLang;
@@ -24,12 +36,14 @@ export interface Dictionary {
   };
   nav: {
     home: string;
+    about: string;
     alerts: string;
     moments: string;
     schedule: string;
     links: string;
     language: string;
     installApp: string;
+    settings: string;
   };
   pwa: {
     eyebrow: string;

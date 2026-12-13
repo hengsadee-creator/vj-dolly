@@ -5,7 +5,10 @@ import {
   Plus_Jakarta_Sans,
   Syne,
 } from "next/font/google";
+import { JsonLdSchema } from "@/components/JsonLdSchema";
+import { PortalShell } from "@/components/PortalShell";
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
+import { AuthProvider } from "@/context/AuthContext";
 import { LanguageProvider } from "@/i18n/LanguageContext";
 import "./globals.css";
 
@@ -38,13 +41,44 @@ const syne = Syne({
   display: "swap",
 });
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  "https://hengsadee-creator.github.io/vj-dolly";
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ??
-      "https://hengsadee-creator.github.io/vj-dolly"
-  ),
-  title: `${PROFILE_CONFIG.stageName} — Official Moments & Global Fan App`,
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: `${PROFILE_CONFIG.stageName} — Official Moments & Global Fan App`,
+    template: `%s | ${PROFILE_CONFIG.stageName} Official`,
+  },
   description: `${PROFILE_CONFIG.bio} Daily Live ${PROFILE_CONFIG.schedule.displayRange} ${PROFILE_CONFIG.schedule.timezoneLabel} under ${PROFILE_CONFIG.agencyDisplayName}.`,
+  keywords: [
+    "VJ Dolly",
+    "Dolly Thailand",
+    "Dance VJ Thailand",
+    "naomimouymumu",
+    "@naomimouymumu",
+    "TOP-1919",
+    "top 191",
+    "@top1919s",
+    "TikTok Dance VJ",
+    "ดอลลี่ วีเจ",
+    "วีเจดอลลี่",
+    "VJ Dolly Official Moments",
+    "Lemon8 Dolly",
+  ],
+  authors: [{ name: "VJ Dolly", url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}` }],
+  creator: "VJ Dolly",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   manifest: withBasePath("/manifest.webmanifest"),
   appleWebApp: {
     capable: true,
@@ -61,9 +95,10 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: `${PROFILE_CONFIG.stageName} — Official Moments`,
+    title: `${PROFILE_CONFIG.stageName} — Official Moments & Global Fan Portal`,
     description: PROFILE_CONFIG.bio,
     type: "website",
+    siteName: "VJ Dolly Official",
     images: [
       {
         url: PROFILE_CONFIG.heroAssets.primaryPortrait,
@@ -99,7 +134,12 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${ibmPlexSansThai.variable} ${playfairDisplay.variable} ${syne.variable} antialiased`}
     >
       <body className="min-h-dvh">
-        <LanguageProvider>{children}</LanguageProvider>
+        <JsonLdSchema />
+        <LanguageProvider>
+          <AuthProvider>
+            <PortalShell>{children}</PortalShell>
+          </AuthProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

@@ -1,0 +1,120 @@
+import webpush from "web-push";
+import { PROFILE_CONFIG } from "@/config/profile";
+import { DICTIONARIES } from "@/i18n/dictionaries";
+import type { SupportedLang } from "@/i18n/types";
+import {
+  listFanSubscriptions,
+  removeFanSubscription,
+  type StoredFanSubscription,
+} from "./push-store";
+
+export interface PushBroadcastResult {
+  sent: number;
+  failed: number;
+  removedExpired: number;
+  configured: boolean;
+}
+
+export function getVapidConfig() {
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
+  const subject =
+    process.env.VAPID_SUBJECT?.trim() || "mailto:vjdolly-portal@example.com";
+
+  return {
+    publicKey,
+    privateKey,
+    subject,
+    isConfigured: Boolean(publicKey && privateKey),
+  };
+}
+
+function initWebPush(): boolean {
+  const cfg = getVapidConfig();
+  if (!cfg.isConfigured) return false;
+  webpush.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
+  return true;
+}
+
+export function buildLocalizedLivePayload(
+  channel: "dolly" | "room",
+  lang: SupportedLang = "th"
+) {
+  const dict = DICTIONARIES[lang] ?? DICTIONARIES.en;
+  if (channel === "dolly") {
+    return {
+      title: dict.pwa.liveToastDollyTitle,
+      body: dict.pwa.liveToastDollyBody,
+      url: `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`,
+      tag: "vj-dolly-live-broadcast",
+    };
+  }
+  return {
+    title: dict.pwa.liveToastRoomTitle,
+    body: dict.pwa.liveToastRoomBody,
+    url: `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`,
+    tag: "top1919-live-broadcast",
+  };
+}
+
+export async function sendSinglePush(
+  record: StoredFanSubscription,
+  channel: "dolly" | "room"
+): Promise<{ ok: boolean; expired?: boolean; error?: string }> {
+  if (!initWebPush()) {
+    return { ok: false, error: "VAPID keys are not configured on server" };
+  }
+
+  const payload = buildLocalizedLivePayload(channel, record.lang);
+  try {
+    await webpush.sendNotification(
+      record.subscription,
+      JSON.stringify(payload),
+      { TTL: 900, urgency: "high" }
+    );
+    return { ok: true };
+  } catch (err: unknown) {
+    const statusCode =
+      typeof err === "object" && err !== null && "statusCode" in err
+        ? Number((err as { statusCode?: number }).statusCode)
+        : 0;
+    if (statusCode === 404 || statusCode === 410) {
+      await removeFanSubscription(record.endpoint);
+      return { ok: false, expired: true };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Push failed",
+    };
+  }
+}
+
+export async function broadcastLiveNotification(
+  channel: "dolly" | "room"
+): Promise<PushBroadcastResult> {
+  if (!initWebPush()) {
+    return { sent: 0, failed: 0, removedExpired: 0, configured: false };
+  }
+
+  const allSubs = await listFanSubscriptions();
+  const targets = allSubs.filter((sub) =>
+    channel === "dolly" ? sub.notifyDolly : sub.notifyRoom
+  );
+
+  let sent = 0;
+  let failed = 0;
+  let removedExpired = 0;
+
+  await Promise.all(
+    targets.map(async (sub) => {
+      const res = await sendSinglePush(sub, channel);
+      if (res.ok) sent += 1;
+      else {
+        failed += 1;
+        if (res.expired) removedExpired += 1;
+      }
+    })
+  );
+
+  return { sent, failed, removedExpired, configured: true };
+}

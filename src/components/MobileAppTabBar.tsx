@@ -1,6 +1,14 @@
 "use client";
 
-import { BellRing, Home, Image as ImageIcon, Link2 } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  BellRing,
+  Home,
+  Image as ImageIcon,
+  Link2,
+  Sparkles,
+} from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 interface MobileAppTabBarProps {
@@ -8,21 +16,24 @@ interface MobileAppTabBarProps {
 }
 
 export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
+  const pathname = usePathname();
   const { dict } = useLanguage();
+  const normalizedPath = pathname?.replace(/\/$/, "") || "/";
 
   const items = [
-    { id: "tab-home", href: "#top", label: dict.nav.home, icon: Home },
+    { id: "tab-home", href: "/", label: dict.nav.home, icon: Home },
+    { id: "tab-about", href: "/about", label: dict.nav.about, icon: Sparkles },
     {
-      id: "tab-alerts",
-      href: "#alerts",
+      id: "tab-schedule",
+      href: "/schedule",
       label: dict.nav.alerts,
       icon: BellRing,
       highlight: true,
     },
-    { id: "tab-links", href: "#links", label: dict.nav.links, icon: Link2 },
+    { id: "tab-links", href: "/links", label: dict.nav.links, icon: Link2 },
     {
       id: "tab-moments",
-      href: "#moments",
+      href: "/moments",
       label: dict.nav.moments,
       icon: ImageIcon,
     },
@@ -31,22 +42,33 @@ export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
   return (
     <nav
       aria-label="Mobile App Navigation"
-      className="fixed inset-x-3 bottom-3 z-40 sm:hidden"
+      className="fixed inset-x-2.5 bottom-3 z-40 md:hidden"
     >
-      <div className="glass-dolly-pill grid grid-cols-4 items-center rounded-[26px] px-2 py-1.5 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.9)]">
+      <div className="glass-dolly-pill grid grid-cols-5 items-center rounded-[26px] px-1.5 py-1.5 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.9)]">
         {items.map((item) => {
           const Icon = item.icon;
+          const isActive =
+            item.href === "/"
+              ? normalizedPath === "/" || normalizedPath === "/vj-dolly"
+              : normalizedPath.endsWith(item.href);
+
           return (
-            <a
+            <Link
               key={item.id}
               id={item.id}
               href={item.href}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[#d6c2ce] transition-colors active:scale-95 hover:bg-[#ff4d94]/14 hover:text-[#fff5f9]"
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-2 transition-colors active:scale-95 ${
+                isActive
+                  ? "bg-[#ff4d94]/22 text-[#fff5f9]"
+                  : "text-[#cbb6c2] hover:bg-[#ff4d94]/10 hover:text-[#fff5f9]"
+              }`}
             >
               <span className="relative">
                 <Icon
-                  className={`h-4.5 w-4.5 ${
-                    item.highlight ? "text-[#ff4d94]" : "text-[#ffb6d9]"
+                  className={`h-4 w-4 ${
+                    isActive || item.highlight
+                      ? "text-[#ff4d94]"
+                      : "text-[#ffb6d9]"
                   }`}
                 />
                 {item.highlight && isLive && (
@@ -56,10 +78,10 @@ export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
                   </span>
                 )}
               </span>
-              <span className="text-[10px] font-medium tracking-wide">
+              <span className="max-w-full truncate px-0.5 text-[9.5px] font-medium">
                 {item.label}
               </span>
-            </a>
+            </Link>
           );
         })}
       </div>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Cloud, Expand, Heart, Sparkles } from "lucide-react";
+import { Cloud, Expand, Heart, RefreshCw, Sparkles } from "lucide-react";
+import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { DriveMomentsPayload, GalleryMoment } from "@/lib/drive";
 import { LightboxModal } from "./LightboxModal";
@@ -34,13 +35,127 @@ function getServerLovedRawSnapshot(): string {
 
 interface MomentsGalleryProps {
   initialMoments: DriveMomentsPayload;
+  limit?: number;
+  compactTop?: boolean;
 }
 
-export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
-  const { dict } = useLanguage();
-  const [moments] = useState<DriveMomentsPayload>(initialMoments);
+export function MomentsGallery({
+  initialMoments,
+  limit,
+  compactTop = false,
+}: MomentsGalleryProps) {
+  const { dict, onboarding } = useLanguage();
+  const [moments, setMoments] = useState<DriveMomentsPayload>(initialMoments);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [filter, setFilter] = useState<"all" | "loved">("all");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+
+  const syncLatestDriveMoments = useCallback(async () => {
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    const publicDriveApiKey = process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY?.trim();
+
+    setIsSyncing(true);
+    try {
+      // 1. Server API route (Vercel / Cloud Run / Remote API Base)
+      if (!isStaticExport || apiBase) {
+        const res = await fetch(`${apiBase}/api/drive-images`, {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as DriveMomentsPayload;
+          if (data.items?.length) {
+            setMoments(data);
+            return;
+          }
+        }
+      }
+
+      // 2. Direct client-side Public Google Drive API v3 auto-sync (works even on static GitHub Pages!)
+      if (publicDriveApiKey) {
+        const folderId = PROFILE_CONFIG.googleDrive.defaultFolderId;
+        const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
+        const params = new URLSearchParams({
+          q: query,
+          fields:
+            "files(id,name,mimeType,modifiedTime,imageMediaMetadata(width,height))",
+          orderBy: "modifiedTime desc",
+          pageSize: "40",
+          key: publicDriveApiKey,
+        });
+        const driveRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+          { cache: "no-store" }
+        );
+        if (driveRes.ok) {
+          const data = (await driveRes.json()) as {
+            files?: Array<{
+              id: string;
+              name: string;
+              modifiedTime?: string;
+              imageMediaMetadata?: { width?: number; height?: number };
+            }>;
+          };
+          if (data.files && data.files.length > 0) {
+            setMoments({
+              source: "google-drive",
+              folderId,
+              updatedAt: new Date().toISOString(),
+              items: data.files.map((f, idx) => ({
+                id: f.id,
+                src: `https://lh3.googleusercontent.com/d/${encodeURIComponent(f.id)}=w1400`,
+                alt: `VJ Dolly — ${f.name}`,
+                caption: "Official Moment • VJ Dolly",
+                width: f.imageMediaMetadata?.width ?? 1080,
+                height: f.imageMediaMetadata?.height ?? 1440,
+                focalPoint: "50% 25%",
+                tag:
+                  idx % 3 === 0
+                    ? "Stage"
+                    : idx % 3 === 1
+                      ? "Spotlight"
+                      : "Backstage",
+                capturedAt: (f.modifiedTime ?? new Date().toISOString()).slice(
+                  0,
+                  10
+                ),
+                source: "google-drive",
+              })),
+            });
+          }
+        }
+      }
+    } catch {
+      // Keep current gallery items seamlessly
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  // Automatically check Google Drive for newly uploaded photos every 90s & on tab focus
+  useEffect(() => {
+    const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+    const hasAutoSyncSource =
+      !isStaticExport ||
+      Boolean(process.env.NEXT_PUBLIC_API_BASE_URL?.trim()) ||
+      Boolean(process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY?.trim());
+
+    if (!hasAutoSyncSource) return;
+
+    const intervalId = window.setInterval(() => {
+      void syncLatestDriveMoments();
+    }, 90_000);
+
+    const handleFocus = () => {
+      void syncLatestDriveMoments();
+    };
+    window.addEventListener("focus", handleFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [syncLatestDriveMoments]);
 
   const lovedRaw = useSyncExternalStore(
     subscribeLoved,
@@ -74,11 +189,12 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
   );
 
   const visibleItems = useMemo(() => {
-    if (filter === "loved") {
-      return moments.items.filter((item) => lovedIds[item.id]);
-    }
-    return moments.items;
-  }, [filter, lovedIds, moments.items]);
+    const base =
+      filter === "loved"
+        ? moments.items.filter((item) => lovedIds[item.id])
+        : moments.items;
+    return limit ? base.slice(0, limit) : base;
+  }, [filter, limit, lovedIds, moments.items]);
 
   const getCaption = (item: GalleryMoment) => {
     if (item.captionKey) {
@@ -87,20 +203,19 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
     return item.caption ?? item.alt;
   };
 
-  // Editorial asymmetrical Bento rhythm on desktop (md+), smooth 2-col masonry feel on mobile
   const getEditorialSpanClass = (idx: number) => {
     const pattern = idx % 6;
     switch (pattern) {
       case 0:
-        return "md:col-span-5 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[520px]";
+        return "md:col-span-5 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[500px]";
       case 1:
-        return "md:col-span-7 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[520px]";
+        return "md:col-span-7 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[500px]";
       case 2:
-        return "md:col-span-4 aspect-[3/4] md:min-h-[380px]";
+        return "md:col-span-4 aspect-[3/4] md:min-h-[360px]";
       case 3:
-        return "md:col-span-4 aspect-[4/5] md:min-h-[380px]";
+        return "md:col-span-4 aspect-[4/5] md:min-h-[360px]";
       case 4:
-        return "md:col-span-4 aspect-[3/4] md:min-h-[380px]";
+        return "md:col-span-4 aspect-[3/4] md:min-h-[360px]";
       default:
         return "md:col-span-12 aspect-[3/4] md:aspect-[16/9] md:min-h-[340px]";
     }
@@ -109,9 +224,11 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
   return (
     <section
       id="moments"
-      className="mx-auto mt-20 w-full max-w-6xl px-4 sm:mt-28 sm:px-6"
+      className={`mx-auto w-full max-w-6xl px-4 sm:px-6 ${
+        compactTop ? "mt-6" : "mt-16 sm:mt-24"
+      }`}
     >
-      {/* Editorial Section Header + Filter Bar */}
+      {/* Editorial Section Header + Auto-Sync + Filter Bar */}
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -120,7 +237,7 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
         className="mb-8 flex flex-col gap-5 sm:mb-10 md:flex-row md:items-end md:justify-between"
       >
         <div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <p className="text-[11px] font-semibold tracking-[0.26em] text-[#ff4d94] uppercase">
               {dict.gallery.eyebrow}
             </p>
@@ -128,7 +245,7 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
               {moments.source === "google-drive" ? (
                 <>
                   <Cloud className="h-3 w-3 text-[#ff4d94]" />
-                  {dict.gallery.liveSyncDrive}
+                  {onboarding.driveAutoSyncBadge}
                 </>
               ) : (
                 <>
@@ -147,8 +264,8 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
           </p>
         </div>
 
-        {/* All / Loved Filter Pills */}
-        <div className="flex items-center gap-2 self-start md:self-end">
+        {/* Filter + Live Drive Sync Button */}
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-end">
           <button
             id="gallery-filter-all"
             type="button"
@@ -181,6 +298,23 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
             />
             <span>
               {dict.gallery.favoritesFilter} ({lovedCount})
+            </span>
+          </button>
+
+          <button
+            id="gallery-sync-drive-btn"
+            type="button"
+            disabled={isSyncing}
+            onClick={() => void syncLatestDriveMoments()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/18 bg-[#15111c]/80 px-3.5 py-2 text-xs font-medium text-[#ffd6e9] transition-all hover:border-[#ff4d94]/50 hover:text-white disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-[#ff4d94] ${
+                isSyncing ? "animate-spin" : ""
+              }`}
+            />
+            <span>
+              {isSyncing ? onboarding.driveRefreshing : onboarding.driveRefreshBtn}
             </span>
           </button>
         </div>
@@ -216,7 +350,6 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
                 }}
                 className={`group relative overflow-hidden rounded-[24px] border border-[#ffb6d9]/16 bg-[#131019] shadow-[0_20px_50px_-22px_rgba(0,0,0,0.85)] transition-all duration-300 hover:border-[#ff4d94]/55 hover:shadow-[0_24px_60px_-18px_rgba(255,46,136,0.34)] sm:rounded-[28px] ${spanClass}`}
               >
-                {/* Clickable Photo Trigger */}
                 <button
                   type="button"
                   onClick={() => setActiveIndex(idx)}
@@ -231,15 +364,12 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
                     style={{ objectPosition: item.focalPoint }}
                   />
 
-                  {/* Subtle pink-velvet hover vignette */}
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090d]/88 via-[#09090d]/15 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95" />
 
-                  {/* Tag Badge (top-left) */}
                   <span className="absolute top-3 left-3 rounded-full border border-[#ffd6e9]/22 bg-[#09090d]/55 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-[#ffd6e9] uppercase backdrop-blur-md">
                     {item.tag}
                   </span>
 
-                  {/* Caption & View Pill (bottom) */}
                   <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 sm:inset-x-4 sm:bottom-4">
                     <div className="min-w-0">
                       <p className="line-clamp-2 text-xs font-medium leading-snug text-[#fff5f9] sm:text-sm">
@@ -256,7 +386,6 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
                   </div>
                 </button>
 
-                {/* Heart Reaction Micro-Interaction Button (top-right) */}
                 <motion.button
                   id={`love-moment-${item.id}`}
                   type="button"
@@ -289,7 +418,6 @@ export function MomentsGallery({ initialMoments }: MomentsGalleryProps) {
         </div>
       )}
 
-      {/* Full-Screen Swipeable Lightbox */}
       <LightboxModal
         items={visibleItems}
         activeIndex={activeIndex}

@@ -12,8 +12,11 @@ import {
   DEFAULT_LANG,
   DICTIONARIES,
   LANGUAGE_OPTIONS,
+  SUPPORTED_LANG_CODES,
   detectBrowserLanguage,
 } from "./dictionaries";
+import { ONBOARDING_COPY, type OnboardingCopy } from "./onboardingDictionaries";
+import { PAGES_EXTRA_COPY, type PagesExtraCopy } from "./pagesCopy";
 import type { Dictionary, LanguageOption, SupportedLang } from "./types";
 
 const STORAGE_KEY = "vj_dolly_preferred_lang_v1";
@@ -23,6 +26,8 @@ interface LanguageContextValue {
   lang: SupportedLang;
   locale: string;
   dict: Dictionary;
+  onboarding: OnboardingCopy;
+  pages: PagesExtraCopy;
   currentOption: LanguageOption;
   recommendedLang: SupportedLang;
   showFirstVisitGate: boolean;
@@ -34,15 +39,7 @@ interface LanguageContextValue {
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 function isSupportedLang(value: string | null): value is SupportedLang {
-  return (
-    value === "en" ||
-    value === "th" ||
-    value === "zh" ||
-    value === "ja" ||
-    value === "ko" ||
-    value === "vi" ||
-    value === "id"
-  );
+  return value !== null && SUPPORTED_LANG_CODES.includes(value as SupportedLang);
 }
 
 function subscribeStorage(callback: () => void) {
@@ -124,6 +121,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       lang,
       locale: currentOption.locale,
       dict: DICTIONARIES[lang],
+      onboarding: ONBOARDING_COPY[lang],
+      pages: PAGES_EXTRA_COPY[lang],
       currentOption,
       recommendedLang,
       showFirstVisitGate,

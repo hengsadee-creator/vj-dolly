@@ -35,6 +35,9 @@ interface DriveApiFile {
   };
 }
 
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|avif|heic)$/i;
+const CACHE_TTL_MS = 60_000; // 60s refresh so newly uploaded Drive photos appear rapidly
+
 let cachedMoments: { payload: DriveMomentsPayload; expiresAt: number } | null =
   null;
 let cachedServiceToken: { accessToken: string; expiresAt: number } | null =
@@ -62,10 +65,6 @@ function base64UrlEncode(input: Buffer | string): string {
     .replace(/=+$/, "");
 }
 
-/**
- * Generates an OAuth2 access token using Google Service Account RS256 JWT
- * with Node's native crypto module (no extra packages required).
- */
 export async function getServiceAccountAccessToken(): Promise<string | null> {
   const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
   const privateKeyRaw = process.env.GOOGLE_PRIVATE_KEY?.trim();
@@ -154,109 +153,192 @@ function buildFallbackPayload(folderId: string): DriveMomentsPayload {
 
 function cleanFileCaption(filename: string): string {
   const withoutExt = filename.replace(/\.[^/.]+$/, "");
-  // If filename looks like a camera/messenger timestamp hash, leave caption clean
   if (/^(\d{10,}|[a-f0-9]{16,}|messenger_creation_|img_\d+)/i.test(withoutExt)) {
     return "Official Moment • VJ Dolly";
   }
   return withoutExt.replace(/[_-]+/g, " ").trim();
 }
 
-export async function fetchDriveMoments(): Promise<DriveMomentsPayload> {
+/**
+ * Tier 3 Zero-Config Public Folder Auto-Sync:
+ * Fetches Google Drive's public embedded folder listing HTML so any newly uploaded
+ * image in a public ("Anyone with the link") folder automatically appears on the
+ * site even before an API key or Service Account is configured.
+ */
+async function fetchPublicEmbeddedDriveImages(
+  folderId: string,
+  useDirectCdnUrl: boolean
+): Promise<GalleryMoment[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(
+      `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(
+        folderId
+      )}#list`,
+      {
+        signal: controller.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          Accept: "text/html",
+        },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return [];
+    const html = await res.text();
+
+    // Parse entries: id="entry-<FILE_ID>" ... <div class="flip-entry-title">filename.jpg</div>
+    const entryRegex =
+      /id="entry-([a-zA-Z0-9_-]{15,})"[\s\S]*?class="flip-entry-title">([^<]+)</g;
+
+    const results: GalleryMoment[] = [];
+    const seen = new Set<string>();
+    let match: RegExpExecArray | null = null;
+    let idx = 0;
+
+    while ((match = entryRegex.exec(html)) !== null) {
+      const id = match[1];
+      const rawName = match[2].trim();
+      if (!id || seen.has(id) || !IMAGE_EXT_REGEX.test(rawName)) continue;
+      seen.add(id);
+
+      const caption = cleanFileCaption(rawName);
+      results.push({
+        id,
+        src: useDirectCdnUrl
+          ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
+          : `/api/drive-image/${encodeURIComponent(id)}`,
+        alt: `VJ Dolly — ${caption}`,
+        caption,
+        width: 1080,
+        height: 1440,
+        focalPoint: "50% 25%",
+        tag: idx % 3 === 0 ? "Stage" : idx % 3 === 1 ? "Spotlight" : "Backstage",
+        capturedAt: new Date().toISOString().slice(0, 10),
+        source: "google-drive",
+      });
+      idx += 1;
+    }
+
+    return results;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fetchDriveMoments(options?: {
+  forceRefresh?: boolean;
+}): Promise<DriveMomentsPayload> {
   const folderId = extractDriveFolderId(process.env.GOOGLE_DRIVE_FOLDER_ID);
   const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
   const hasServiceAccount = Boolean(
     process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() &&
       process.env.GOOGLE_PRIVATE_KEY?.trim()
   );
+  const isStaticExport = process.env.STATIC_EXPORT === "true";
 
-  // Check in-memory TTL cache first
   const now = Date.now();
-  if (cachedMoments && cachedMoments.expiresAt > now) {
+  if (!options?.forceRefresh && cachedMoments && cachedMoments.expiresAt > now) {
     return cachedMoments.payload;
   }
 
-  // Graceful fallback when Drive API credentials aren't configured yet
-  if (!apiKey && !hasServiceAccount) {
-    return buildFallbackPayload(folderId);
+  // Tier 1 & 2: Official Google Drive API v3 (Service Account or API Key)
+  if (apiKey || hasServiceAccount) {
+    try {
+      const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
+      const params = new URLSearchParams({
+        q: query,
+        fields:
+          "files(id,name,mimeType,createdTime,modifiedTime,imageMediaMetadata(width,height))",
+        orderBy: "modifiedTime desc",
+        pageSize: "50",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+      };
+
+      if (hasServiceAccount) {
+        const accessToken = await getServiceAccountAccessToken();
+        if (accessToken) {
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+      } else if (apiKey) {
+        params.set("key", apiKey);
+      }
+
+      const res = await fetch(
+        `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+        {
+          headers,
+          cache: "no-store",
+        }
+      );
+
+      if (res.ok) {
+        const data = (await res.json()) as { files?: DriveApiFile[] };
+        const files = (data.files ?? []).filter((f) =>
+          f.mimeType?.startsWith("image/")
+        );
+
+        if (files.length > 0) {
+          const items: GalleryMoment[] = files.map((file, idx) => ({
+            id: file.id,
+            src: isStaticExport
+              ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`
+              : `/api/drive-image/${encodeURIComponent(file.id)}`,
+            alt: `VJ Dolly — ${cleanFileCaption(file.name)}`,
+            caption: cleanFileCaption(file.name),
+            width: file.imageMediaMetadata?.width ?? 1080,
+            height: file.imageMediaMetadata?.height ?? 1440,
+            focalPoint: "50% 25%",
+            tag:
+              idx % 3 === 0 ? "Stage" : idx % 3 === 1 ? "Spotlight" : "Backstage",
+            capturedAt: (
+              file.modifiedTime ??
+              file.createdTime ??
+              new Date().toISOString()
+            ).slice(0, 10),
+            source: "google-drive",
+          }));
+
+          const payload: DriveMomentsPayload = {
+            source: "google-drive",
+            folderId,
+            updatedAt: new Date().toISOString(),
+            items,
+          };
+
+          cachedMoments = { payload, expiresAt: now + CACHE_TTL_MS };
+          return payload;
+        }
+      }
+    } catch (err) {
+      console.warn("[drive.ts] Drive API v3 error, trying public sync:", err);
+    }
   }
 
-  try {
-    const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
-    const params = new URLSearchParams({
-      q: query,
-      fields:
-        "files(id,name,mimeType,createdTime,modifiedTime,imageMediaMetadata(width,height))",
-      orderBy: "modifiedTime desc",
-      pageSize: "40",
-      supportsAllDrives: "true",
-      includeItemsFromAllDrives: "true",
-    });
-
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-    };
-
-    if (hasServiceAccount) {
-      const accessToken = await getServiceAccountAccessToken();
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
-      }
-    } else if (apiKey) {
-      params.set("key", apiKey);
+  // Tier 3: Zero-config public Drive folder auto-sync (skipped during static build so bundled local images remain primary on offline/static host)
+  if (!isStaticExport) {
+    const publicItems = await fetchPublicEmbeddedDriveImages(folderId, false);
+    if (publicItems.length > 0) {
+      const payload: DriveMomentsPayload = {
+        source: "google-drive",
+        folderId,
+        updatedAt: new Date().toISOString(),
+        items: publicItems,
+      };
+      cachedMoments = { payload, expiresAt: now + CACHE_TTL_MS };
+      return payload;
     }
-
-    const res = await fetch(
-      `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-      {
-        headers,
-        next: { revalidate: PROFILE_CONFIG.googleDrive.revalidateSeconds },
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error(`Google Drive API returned ${res.status}`);
-    }
-
-    const data = (await res.json()) as { files?: DriveApiFile[] };
-    const files = (data.files ?? []).filter((f) =>
-      f.mimeType?.startsWith("image/")
-    );
-
-    if (files.length === 0) {
-      return buildFallbackPayload(folderId);
-    }
-
-    const items: GalleryMoment[] = files.map((file, idx) => ({
-      id: file.id,
-      src: `/api/drive-image/${encodeURIComponent(file.id)}`,
-      alt: `VJ Dolly — ${cleanFileCaption(file.name)}`,
-      caption: cleanFileCaption(file.name),
-      width: file.imageMediaMetadata?.width ?? 1080,
-      height: file.imageMediaMetadata?.height ?? 1440,
-      focalPoint: "50% 25%",
-      tag: idx % 3 === 0 ? "Stage" : idx % 3 === 1 ? "Spotlight" : "Backstage",
-      capturedAt: (file.modifiedTime ?? file.createdTime ?? new Date().toISOString()).slice(
-        0,
-        10
-      ),
-      source: "google-drive",
-    }));
-
-    const payload: DriveMomentsPayload = {
-      source: "google-drive",
-      folderId,
-      updatedAt: new Date().toISOString(),
-      items,
-    };
-
-    cachedMoments = {
-      payload,
-      expiresAt: now + PROFILE_CONFIG.googleDrive.revalidateSeconds * 1000,
-    };
-
-    return payload;
-  } catch (err) {
-    console.warn("[drive.ts] Falling back to bundled moments:", err);
-    return buildFallbackPayload(folderId);
   }
+
+  // Tier 4: Bundled authentic VJ Dolly photos fallback
+  return buildFallbackPayload(folderId);
 }

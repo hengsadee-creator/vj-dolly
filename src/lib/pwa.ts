@@ -1,4 +1,5 @@
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
+import type { SupportedLang } from "@/i18n/types";
 
 export type DevicePlatform =
   | "ios-safari"
@@ -83,6 +84,192 @@ export function isNotificationSupported(): boolean {
   return typeof window !== "undefined" && "Notification" in window;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding)
+    .replaceAll("-", "+")
+    .replaceAll("_", "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export interface BackgroundPushResult {
+  permission: NotificationPermission | "unsupported";
+  subscribedToServer: boolean;
+  subscription?: PushSubscriptionJSON;
+  reason?: string;
+}
+
+/**
+ * Requests OS notification permission and subscribes the phone's Service Worker
+ * to real VAPID Background Web Push (so alerts arrive even when browser/app is closed).
+ */
+export async function subscribeToBackgroundWebPush(options: {
+  lang: SupportedLang;
+  prefs: AlertPreferences;
+  userEmail?: string;
+  userName?: string;
+}): Promise<BackgroundPushResult> {
+  if (!isNotificationSupported()) {
+    return {
+      permission: "unsupported",
+      subscribedToServer: false,
+      reason: "Notifications not supported on this browser",
+    };
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    return { permission, subscribedToServer: false };
+  }
+
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+  const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+
+  // Resolve VAPID Public Key from build env or backend endpoint
+  let vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
+  if (!vapidPublicKey && (!isStaticExport || apiBase)) {
+    try {
+      const keyRes = await fetch(`${apiBase}/api/push/subscribe`, {
+        cache: "no-store",
+      });
+      if (keyRes.ok) {
+        const keyData = (await keyRes.json()) as { publicKey?: string | null };
+        vapidPublicKey = keyData.publicKey ?? "";
+      }
+    } catch {
+      // No push backend reachable on static host
+    }
+  }
+
+  if (!vapidPublicKey || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return {
+      permission,
+      subscribedToServer: false,
+      reason: "vapid_not_configured",
+    };
+  }
+
+  try {
+    const reg =
+      (await registerPwaServiceWorker()) ?? (await navigator.serviceWorker.ready);
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      });
+    }
+
+    const subJson = sub.toJSON();
+
+    if (!isStaticExport || apiBase) {
+      const saveRes = await fetch(`${apiBase}/api/push/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subscription: subJson,
+          lang: options.lang,
+          notifyDolly: options.prefs.notifyDolly,
+          notifyRoom: options.prefs.notifyRoom,
+          notifyPreLive: options.prefs.notifyPreLive,
+          userEmail: options.userEmail,
+          userName: options.userName,
+        }),
+      });
+      if (saveRes.ok) {
+        return {
+          permission,
+          subscribedToServer: true,
+          subscription: subJson,
+        };
+      }
+    }
+
+    return {
+      permission,
+      subscribedToServer: false,
+      subscription: subJson,
+      reason: "server_unavailable",
+    };
+  } catch (err) {
+    console.warn("[pwa.ts] Background push subscription error:", err);
+    return {
+      permission,
+      subscribedToServer: false,
+      reason: "subscribe_failed",
+    };
+  }
+}
+
+export async function syncPushPreferencesToServer(options: {
+  lang: SupportedLang;
+  prefs: AlertPreferences;
+  userEmail?: string;
+  userName?: string;
+}): Promise<void> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+  const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+  if (isStaticExport && !apiBase) return;
+
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    await fetch(`${apiBase}/api/push/subscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        lang: options.lang,
+        notifyDolly: options.prefs.notifyDolly,
+        notifyRoom: options.prefs.notifyRoom,
+        notifyPreLive: options.prefs.notifyPreLive,
+        userEmail: options.userEmail,
+        userName: options.userName,
+      }),
+    });
+  } catch {
+    // Silent background sync
+  }
+}
+
+export async function sendServerTestPush(
+  channel: "dolly" | "room",
+  lang: SupportedLang
+): Promise<boolean> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+    return false;
+  }
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+  const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+  if (isStaticExport && !apiBase) return false;
+
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return false;
+    const res = await fetch(`${apiBase}/api/push/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        channel,
+        lang,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendDeviceLiveNotification(options: {
   title: string;
   body: string;
@@ -129,17 +316,13 @@ export async function sendDeviceLiveNotification(options: {
 /**
  * Generates and downloads a universal .ics calendar file with a daily recurring
  * reminder for VJ Dolly's 04:00 - 08:00 AM ICT (UTC+7) live session.
- * Works natively on every iPhone (Apple Calendar) and Android (Google Calendar),
- * even when the browser or app is completely closed.
  */
 export function downloadDailyLiveCalendarIcs(): void {
   const now = new Date();
-  // Next occurrence at 04:00 AM ICT (= 21:00 UTC previous day)
   const utcYear = now.getUTCFullYear();
   const utcMonth = String(now.getUTCMonth() + 1).padStart(2, "0");
   const utcDay = String(now.getUTCDate()).padStart(2, "0");
 
-  // 04:00 ICT = 21:00 UTC (same UTC date yields 04:00 ICT next morning), 4 hours duration
   const dtStart = `${utcYear}${utcMonth}${utcDay}T210000Z`;
   const dtStamp = now
     .toISOString()

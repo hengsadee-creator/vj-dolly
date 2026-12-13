@@ -4,8 +4,15 @@ import {
   PWA_DICTIONARIES,
   PWA_NAV_EXTRA,
 } from "./pwaDictionaries";
+import {
+  EXTRA_LANGUAGE_OPTIONS,
+  buildExtraDictionaries,
+} from "./extraLanguages";
+import { PAGES_EXTRA_COPY } from "./pagesCopy";
 
-export const LANGUAGE_OPTIONS: LanguageOption[] = [
+export type CoreLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
+
+const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
   {
     code: "en",
     nativeName: "English",
@@ -24,8 +31,8 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
   {
     code: "zh",
-    nativeName: "中文",
-    englishName: "Chinese",
+    nativeName: "简体中文",
+    englishName: "Simplified Chinese",
     flag: "🇨🇳",
     locale: "zh-CN",
     greeting: "欢迎来到 Dolly 的官方粉丝空间 💕",
@@ -64,6 +71,15 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
   },
 ];
 
+export const LANGUAGE_OPTIONS: LanguageOption[] = [
+  ...CORE_LANGUAGE_OPTIONS,
+  ...EXTRA_LANGUAGE_OPTIONS,
+];
+
+export const SUPPORTED_LANG_CODES: SupportedLang[] = LANGUAGE_OPTIONS.map(
+  (o) => o.code
+);
+
 export const DEFAULT_LANG: SupportedLang = "en";
 
 export function detectBrowserLanguage(): SupportedLang {
@@ -73,7 +89,17 @@ export function detectBrowserLanguage(): SupportedLang {
     : [navigator.language];
 
   for (const raw of candidates) {
-    const code = raw.toLowerCase().split("-")[0];
+    const lower = raw.toLowerCase();
+    if (
+      lower === "zh-tw" ||
+      lower === "zh-hk" ||
+      lower === "zh-hant" ||
+      lower.startsWith("zh-hant")
+    ) {
+      return "zh-TW";
+    }
+    const code = lower.split("-")[0];
+    if (code === "fil" || code === "tl") return "tl";
     if (
       code === "th" ||
       code === "en" ||
@@ -81,7 +107,10 @@ export function detectBrowserLanguage(): SupportedLang {
       code === "ja" ||
       code === "ko" ||
       code === "vi" ||
-      code === "id"
+      code === "id" ||
+      code === "ms" ||
+      code === "es" ||
+      code === "lo"
     ) {
       return code;
     }
@@ -90,10 +119,13 @@ export function detectBrowserLanguage(): SupportedLang {
 }
 
 type BaseDictionary = Omit<Dictionary, "pwa" | "nav"> & {
-  nav: Omit<Dictionary["nav"], "home" | "alerts" | "installApp">;
+  nav: Omit<
+    Dictionary["nav"],
+    "home" | "about" | "alerts" | "installApp" | "settings"
+  >;
 };
 
-const RAW_DICTIONARIES: Record<SupportedLang, BaseDictionary> = {
+const RAW_DICTIONARIES: Record<CoreLang, BaseDictionary> = {
   en: {
     meta: {
       title: "VJ Dolly — Official Moments & Global Fan Portal",
@@ -1014,8 +1046,8 @@ const RAW_DICTIONARIES: Record<SupportedLang, BaseDictionary> = {
   },
 };
 
-export const DICTIONARIES: Record<SupportedLang, Dictionary> = (
-  Object.keys(RAW_DICTIONARIES) as SupportedLang[]
+const CORE_DICTIONARIES: Record<CoreLang, Dictionary> = (
+  Object.keys(RAW_DICTIONARIES) as CoreLang[]
 ).reduce(
   (acc, lang) => {
     acc[lang] = {
@@ -1023,6 +1055,8 @@ export const DICTIONARIES: Record<SupportedLang, Dictionary> = (
       nav: {
         ...RAW_DICTIONARIES[lang].nav,
         ...PWA_NAV_EXTRA[lang],
+        about: PAGES_EXTRA_COPY[lang].navAbout,
+        settings: PAGES_EXTRA_COPY[lang].navSettings,
       },
       links: {
         ...RAW_DICTIONARIES[lang].links,
@@ -1035,6 +1069,16 @@ export const DICTIONARIES: Record<SupportedLang, Dictionary> = (
     };
     return acc;
   },
-  {} as Record<SupportedLang, Dictionary>
+  {} as Record<CoreLang, Dictionary>
 );
+
+export const DICTIONARIES: Record<SupportedLang, Dictionary> = {
+  ...CORE_DICTIONARIES,
+  ...buildExtraDictionaries(
+    CORE_DICTIONARIES.en,
+    CORE_DICTIONARIES.th,
+    CORE_DICTIONARIES.zh,
+    CORE_DICTIONARIES.id
+  ),
+};
 
