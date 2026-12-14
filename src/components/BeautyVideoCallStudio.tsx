@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  CheckCircle2,
   Mic,
   MicOff,
   PhoneOff,
   Send,
+  ShieldCheck,
   SwitchCamera,
   Video,
   VideoOff,
@@ -20,45 +23,6 @@ import {
   MediaPermissionGuideCard,
   type MediaCheckIssue,
 } from "./MediaPermissionGuideCard";
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: {
-    length: number;
-    [index: number]: {
-      isFinal: boolean;
-      0: { transcript: string };
-    };
-  };
-}
-
-interface SpeechRecognitionLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart?: (() => void) | null;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-const SPEECH_LOCALE_MAP: Record<SupportedLang, string> = {
-  en: "en-US",
-  th: "th-TH",
-  "zh-CN": "zh-CN",
-  "zh-TW": "zh-TW",
-  ja: "ja-JP",
-  ko: "ko-KR",
-  ar: "ar-SA",
-  de: "de-DE",
-  fr: "fr-FR",
-  es: "es-ES",
-  it: "it-IT",
-  ru: "ru-RU",
-  id: "id-ID",
-};
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -81,6 +45,23 @@ const ICE_SERVERS: RTCIceServer[] = [
     credential: "openrelayproject",
   },
 ];
+
+const VAD_VOICE_THRESHOLD = 0.014;
+const AUDIO_CHUNK_MS = 2700;
+
+function pickSupportedAudioMime(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return "";
+}
 
 interface BeautyVideoCallStudioProps {
   open: boolean;
@@ -113,18 +94,13 @@ export function BeautyVideoCallStudio({
   const peerRef = useRef<Peer | null>(null);
   const mediaCallRef = useRef<MediaConnection | null>(null);
   const dataConnRef = useRef<DataConnection | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const activeCallRoomIdRef = useRef<string | null>(null);
-  const silenceFallbackTimerRef = useRef<number | null>(null);
-  const pendingInterimRef = useRef<string>("");
-  const lastDispatchedTextRef = useRef<{ text: string; at: number }>({
-    text: "",
-    at: 0,
-  });
   const hasAutoConnectedRef = useRef(false);
+  const endedTransitionRef = useRef(false);
   const captionBoxRef = useRef<HTMLDivElement>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [mediaIssue, setMediaIssue] = useState<MediaCheckIssue>(null);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
@@ -138,14 +114,14 @@ export function BeautyVideoCallStudio({
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [swapPip, setSwapPip] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
+  const [autoExitSeconds, setAutoExitSeconds] = useState(2);
 
   // Strictly Ephemeral In-Memory Subtitles (NEVER saved to localStorage or DB!)
   const [subtitles, setSubtitles] = useState<LiveCallSubtitle[]>([]);
-  const [interimText, setInterimText] = useState("");
-  const [isListening, setIsListening] = useState(false);
+  const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(true);
-  const [fallbackCaption, setFallbackCaption] = useState("");
+  const [sttNeedsKey, setSttNeedsKey] = useState(false);
+  const [manualCaption, setManualCaption] = useState("");
 
   const speakerLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const targetLang: SupportedLang = role === "dolly" ? fanLang : "th";
@@ -154,19 +130,125 @@ export function BeautyVideoCallStudio({
 
   const peerDisplayName = role === "dolly" ? fanName : "VJ Dolly";
 
-  // Strict Zero-Leak Wipe Helper (called on call start, hangup, disconnect, refresh, unmount)
+  // Strict Zero-Leak Wipe Helper
   const wipeCaptions = useCallback(() => {
-    if (silenceFallbackTimerRef.current !== null) {
-      window.clearTimeout(silenceFallbackTimerRef.current);
-      silenceFallbackTimerRef.current = null;
-    }
-    pendingInterimRef.current = "";
-    lastDispatchedTextRef.current = { text: "", at: 0 };
     setSubtitles([]);
-    setInterimText("");
+    setIsVoiceActive(false);
+    setIsTranslating(false);
   }, []);
 
-  // Room-Isolated Subtitle Merge (drops any subtitle from a different callRoomId!)
+  // Full Hardware & Video Element Cleanup (Eliminates Black Screen & Frozen Frames!)
+  const releaseAllMediaResources = useCallback(() => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      localStreamRef.current = null;
+    }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      remoteStreamRef.current = null;
+    }
+    if (localVideoRef.current) {
+      localVideoRef.current.pause();
+      localVideoRef.current.srcObject = null;
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.pause();
+      remoteVideoRef.current.srcObject = null;
+    }
+    if (mediaCallRef.current) {
+      try {
+        mediaCallRef.current.close();
+      } catch {
+        // Ignore
+      }
+      mediaCallRef.current = null;
+    }
+    if (dataConnRef.current) {
+      try {
+        dataConnRef.current.close();
+      } catch {
+        // Ignore
+      }
+      dataConnRef.current = null;
+    }
+    if (peerRef.current) {
+      try {
+        peerRef.current.destroy();
+      } catch {
+        // Ignore
+      }
+      peerRef.current = null;
+    }
+  }, []);
+
+  // Unified Clean Call Termination -> Stops Media, Clears Video Elements, Wipes History, Shows Call Ended Summary Card
+  const terminateCallToEndedCard = useCallback(
+    (notifyRemoteAndServer: boolean) => {
+      if (endedTransitionRef.current) return;
+      endedTransitionRef.current = true;
+
+      const endingRoomId = activeCallRoomIdRef.current ?? undefined;
+
+      if (notifyRemoteAndServer) {
+        if (dataConnRef.current?.open) {
+          try {
+            dataConnRef.current.send({ type: "end", callRoomId: endingRoomId });
+          } catch {
+            // Ignore
+          }
+        }
+        void fetch(`${apiBase}/api/call`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+          },
+          body: JSON.stringify({
+            action: "end",
+            fanId,
+            callRoomId: endingRoomId,
+            speaker: role,
+          }),
+        }).catch(() => {});
+      }
+
+      releaseAllMediaResources();
+      wipeCaptions();
+      activeCallRoomIdRef.current = null;
+      setCameraReady(false);
+      setRemoteConnected(false);
+      setAutoExitSeconds(2);
+      setCallState("ended");
+    },
+    [adminPin, apiBase, fanId, releaseAllMediaResources, role, wipeCaptions]
+  );
+
+  // Auto-return cleanly to Home / VJ Studio 2 seconds after Call Ended so user is NEVER stuck
+  useEffect(() => {
+    if (!open || callState !== "ended") return;
+    const tick1 = window.setTimeout(() => setAutoExitSeconds(1), 1000);
+    const exitTimer = window.setTimeout(() => {
+      onClose();
+    }, 2200);
+    return () => {
+      window.clearTimeout(tick1);
+      window.clearTimeout(exitTimer);
+    };
+  }, [callState, onClose, open]);
+
+  // Room-Isolated Subtitle Merge
   const mergeSubtitles = useCallback((incoming: LiveCallSubtitle[]) => {
     if (!incoming.length) return;
     const currentRoomId = activeCallRoomIdRef.current;
@@ -188,34 +270,33 @@ export function BeautyVideoCallStudio({
     });
   }, []);
 
-  // Auto-scroll caption box smoothly when new translated lines arrive
   useEffect(() => {
     if (captionBoxRef.current) {
       captionBoxRef.current.scrollTop = captionBoxRef.current.scrollHeight;
     }
-  }, [subtitles.length, interimText]);
+  }, [subtitles.length]);
 
-  // Wipe ephemeral state on browser refresh/unload
   useEffect(() => {
     if (!open) return;
     const handleUnload = () => {
       wipeCaptions();
+      releaseAllMediaResources();
       activeCallRoomIdRef.current = null;
     };
     window.addEventListener("beforeunload", handleUnload);
     return () => {
       window.removeEventListener("beforeunload", handleUnload);
     };
-  }, [open, wipeCaptions]);
+  }, [open, releaseAllMediaResources, wipeCaptions]);
 
   // Call duration timer while connected
   useEffect(() => {
-    if (!remoteConnected) return;
+    if (!remoteConnected || callState === "ended") return;
     const id = window.setInterval(() => {
       setCallSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [remoteConnected]);
+  }, [callState, remoteConnected]);
 
   const formatDuration = (sec: number) => {
     const m = String(Math.floor(sec / 60)).padStart(2, "0");
@@ -223,7 +304,6 @@ export function BeautyVideoCallStudio({
     return `${m}:${s}`;
   };
 
-  // Bind local portrait stream cleanly
   const bindLocalVideoElement = useCallback((stream: MediaStream | null) => {
     if (!localVideoRef.current || !stream) return;
     localVideoRef.current.srcObject = stream;
@@ -232,7 +312,6 @@ export function BeautyVideoCallStudio({
     void localVideoRef.current.play().catch(() => {});
   }, []);
 
-  // Bind remote video & audio reliably on iOS Safari & Android Chrome
   const attachRemoteStream = useCallback((stream: MediaStream) => {
     remoteStreamRef.current = stream;
     setRemoteConnected(true);
@@ -248,8 +327,8 @@ export function BeautyVideoCallStudio({
     }
   }, []);
 
-  // Re-bind video streams if PiP is swapped or remote connects
   useEffect(() => {
+    if (callState === "ended") return;
     if (localStreamRef.current) bindLocalVideoElement(localStreamRef.current);
     if (remoteStreamRef.current && remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStreamRef.current;
@@ -259,9 +338,9 @@ export function BeautyVideoCallStudio({
         setAudioBlocked(true);
       });
     }
-  }, [swapPip, remoteConnected, bindLocalVideoElement]);
+  }, [swapPip, remoteConnected, callState, bindLocalVideoElement]);
 
-  // Acquire Portrait 9:16 Camera + Microphone in ONE permission prompt
+  // Acquire Portrait 9:16 Camera + Microphone ONCE (shared cleanly by WebRTC + MediaRecorder)
   const acquireMedia = useCallback(
     async (
       targetFacing: "user" | "environment"
@@ -322,7 +401,6 @@ export function BeautyVideoCallStudio({
         }
       }
 
-      // Lock optical/digital zoom to 1x minimum so front camera never zooms in
       const vTrack = stream.getVideoTracks()[0];
       if (vTrack) {
         try {
@@ -361,23 +439,21 @@ export function BeautyVideoCallStudio({
             payload.callRoomId &&
             payload.callRoomId !== activeCallRoomIdRef.current
           ) {
-            return; // Ignore any mismatched room packet!
+            return;
           }
           mergeSubtitles([payload.subtitle]);
         } else if (payload.type === "end") {
-          wipeCaptions();
-          activeCallRoomIdRef.current = null;
-          setCallState("ended");
-          setRemoteConnected(false);
+          terminateCallToEndedCard(false);
         }
       });
     },
-    [mergeSubtitles, wipeCaptions]
+    [mergeSubtitles, terminateCallToEndedCard]
   );
 
-  // Connect PeerJS Video + Audio + DataChannel automatically inside a unique single-use callRoomId (UUID v4)
+  // Connect PeerJS Video + Audio + DataChannel inside unique single-use callRoomId (UUID v4)
   const connectLiveCall = useCallback(
     async (stream: MediaStream) => {
+      endedTransitionRef.current = false;
       wipeCaptions();
       activeCallRoomIdRef.current = null;
       setCallState("connecting");
@@ -399,7 +475,6 @@ export function BeautyVideoCallStudio({
       }
 
       try {
-        // 1. Check whether the other party is already ringing with a unique callRoomId & live PeerJS ID
         const checkRes = await fetch(
           `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
           { cache: "no-store" }
@@ -424,7 +499,6 @@ export function BeautyVideoCallStudio({
             : null;
         const incomingRoomId = sess?.callRoomId ?? sess?.callId ?? null;
 
-        // 2. Open PeerJS WebSocket Signaling with Multi-STUN + TURN Relay
         const { Peer: PeerCtor } = await import("peerjs");
         const safeCleanId = fanId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 14);
         const myPeerId = `vjdolly-${role}-${safeCleanId}-${Date.now().toString(36)}`;
@@ -445,7 +519,6 @@ export function BeautyVideoCallStudio({
           console.warn("[VideoCall] Peer error:", err);
         });
 
-        // Handle incoming Media Call when the other side answers our ring
         peer.on("call", (incomingCall) => {
           mediaCallRef.current = incomingCall;
           incomingCall.answer(stream);
@@ -453,21 +526,16 @@ export function BeautyVideoCallStudio({
             attachRemoteStream(remoteStream);
           });
           incomingCall.on("close", () => {
-            wipeCaptions();
-            activeCallRoomIdRef.current = null;
-            setRemoteConnected(false);
-            setCallState("ended");
+            terminateCallToEndedCard(false);
           });
         });
 
-        // Handle incoming P2P DataChannel for instant room-scoped 2-way subtitles
         peer.on("connection", (conn) => {
           attachDataConnection(conn);
         });
 
         peer.on("open", async (openedId) => {
           if (incomingCallerPeerId) {
-            // ANSWERING an incoming call -> Bind to caller's unique callRoomId!
             if (incomingRoomId) {
               activeCallRoomIdRef.current = incomingRoomId;
             }
@@ -479,10 +547,7 @@ export function BeautyVideoCallStudio({
               attachRemoteStream(remoteStream);
             });
             mediaCall.on("close", () => {
-              wipeCaptions();
-              activeCallRoomIdRef.current = null;
-              setRemoteConnected(false);
-              setCallState("ended");
+              terminateCallToEndedCard(false);
             });
 
             const dataConn = peer.connect(incomingCallerPeerId, {
@@ -510,7 +575,6 @@ export function BeautyVideoCallStudio({
               if (d.callRoomId) activeCallRoomIdRef.current = d.callRoomId;
             }
           } else {
-            // INITIATING a new call -> Server mints a fresh single-use UUID v4 callRoomId!
             setCallState("ringing");
 
             const reqRes = await fetch(`${apiBase}/api/call`, {
@@ -547,15 +611,17 @@ export function BeautyVideoCallStudio({
       fanLang,
       fanName,
       role,
+      terminateCallToEndedCard,
       wipeCaptions,
     ]
   );
 
-  // Auto-request Camera + Mic & auto-start PeerJS Call immediately on open (wiping history on open & close!)
+  // Auto-request Camera + Mic & auto-start PeerJS Call on mount
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     hasAutoConnectedRef.current = false;
+    endedTransitionRef.current = false;
 
     const init = async () => {
       wipeCaptions();
@@ -570,6 +636,7 @@ export function BeautyVideoCallStudio({
       localStreamRef.current = stream;
       bindLocalVideoElement(stream);
       setCameraReady(true);
+      setStreamVersion((v) => v + 1);
 
       if (autoConnect && !hasAutoConnectedRef.current) {
         hasAutoConnectedRef.current = true;
@@ -582,31 +649,8 @@ export function BeautyVideoCallStudio({
     return () => {
       cancelled = true;
       wipeCaptions();
+      releaseAllMediaResources();
       activeCallRoomIdRef.current = null;
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
-      }
-      if (mediaCallRef.current) {
-        mediaCallRef.current.close();
-        mediaCallRef.current = null;
-      }
-      if (dataConnRef.current) {
-        dataConnRef.current.close();
-        dataConnRef.current = null;
-      }
-      if (peerRef.current) {
-        peerRef.current.destroy();
-        peerRef.current = null;
-      }
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Ignore
-        }
-        recognitionRef.current = null;
-      }
       setCameraReady(false);
       setRemoteConnected(false);
       setCallState("connecting");
@@ -618,35 +662,84 @@ export function BeautyVideoCallStudio({
     bindLocalVideoElement,
     connectLiveCall,
     open,
+    releaseAllMediaResources,
     wipeCaptions,
   ]);
 
-  // Translate & broadcast ephemeral spoken subtitle scoped strictly to activeCallRoomId
-  const publishSubtitle = useCallback(
-    async (spokenText: string) => {
-      const clean = spokenText.trim();
-      if (!clean) return;
-
-      // Deduplicate identical phrase dispatched by 2.5s silence timer + immediate isFinal
-      const nowMs = Date.now();
-      if (
-        lastDispatchedTextRef.current.text === clean &&
-        nowMs - lastDispatchedTextRef.current.at < 3500
-      ) {
-        return;
-      }
-      lastDispatchedTextRef.current = { text: clean, at: nowMs };
-
-      if (silenceFallbackTimerRef.current !== null) {
-        window.clearTimeout(silenceFallbackTimerRef.current);
-        silenceFallbackTimerRef.current = null;
-      }
-      pendingInterimRef.current = "";
-      setInterimText("");
+  // Upload a voiced WebRTC MediaRecorder audio chunk directly to /api/transcribe-translate
+  // (Zero Android SpeechRecognition hardware mic conflict!)
+  const uploadAudioChunkForTranslation = useCallback(
+    async (blob: Blob) => {
+      if (blob.size < 600 || endedTransitionRef.current) return;
       setIsTranslating(true);
 
-      const roomId = activeCallRoomIdRef.current ?? undefined;
+      try {
+        const form = new FormData();
+        form.append("audio", blob, "voice-chunk.webm");
+        form.append("fanId", fanId);
+        form.append("speaker", role);
+        form.append("sourceLang", speakerLang);
+        form.append("targetLang", targetLang);
+        if (activeCallRoomIdRef.current) {
+          form.append("callRoomId", activeCallRoomIdRef.current);
+        }
 
+        const res = await fetch(`${apiBase}/api/transcribe-translate`, {
+          method: "POST",
+          headers: adminPin ? { "x-dolly-admin-pin": adminPin } : undefined,
+          body: form,
+        });
+
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          needsApiKey?: boolean;
+          callRoomId?: string;
+          subtitle?: LiveCallSubtitle | null;
+          subtitles?: LiveCallSubtitle[];
+        };
+
+        if (data.needsApiKey) {
+          setSttNeedsKey(true);
+          return;
+        }
+
+        if (data.callRoomId && !activeCallRoomIdRef.current) {
+          activeCallRoomIdRef.current = data.callRoomId;
+        }
+        if (data.subtitle) {
+          mergeSubtitles([data.subtitle]);
+          if (dataConnRef.current?.open) {
+            dataConnRef.current.send({
+              type: "subtitle",
+              callRoomId: activeCallRoomIdRef.current ?? data.callRoomId,
+              subtitle: data.subtitle,
+            });
+          }
+        }
+        if (data.subtitles) mergeSubtitles(data.subtitles);
+      } catch {
+        // Transient upload error ignored cleanly
+      } finally {
+        setIsTranslating(false);
+      }
+    },
+    [
+      adminPin,
+      apiBase,
+      fanId,
+      mergeSubtitles,
+      role,
+      speakerLang,
+      targetLang,
+    ]
+  );
+
+  // Manual text fallback caption publisher (used ONLY if server STT key isn't configured yet)
+  const publishManualCaption = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      setIsTranslating(true);
       try {
         const res = await fetch(`${apiBase}/api/call`, {
           method: "POST",
@@ -658,23 +751,18 @@ export function BeautyVideoCallStudio({
             action: "subtitle",
             fanId,
             fanLang,
-            callRoomId: roomId,
+            callRoomId: activeCallRoomIdRef.current ?? undefined,
             speaker: role,
             text: clean,
             sourceLang: speakerLang,
             targetLang,
           }),
         });
-
         if (res.ok) {
           const data = (await res.json()) as {
             callRoomId?: string;
             subtitle?: LiveCallSubtitle;
-            subtitles?: LiveCallSubtitle[];
           };
-          if (data.callRoomId && !activeCallRoomIdRef.current) {
-            activeCallRoomIdRef.current = data.callRoomId;
-          }
           if (data.subtitle) {
             mergeSubtitles([data.subtitle]);
             if (dataConnRef.current?.open) {
@@ -685,10 +773,7 @@ export function BeautyVideoCallStudio({
               });
             }
           }
-          if (data.subtitles) mergeSubtitles(data.subtitles);
         }
-      } catch {
-        // Transient network hiccup ignored
       } finally {
         setIsTranslating(false);
       }
@@ -705,167 +790,143 @@ export function BeautyVideoCallStudio({
     ]
   );
 
-  // Android-Hardened Continuous Speech-to-Text:
-  // - Explicit BCP-47 locale binding (all 13 languages)
-  // - 200ms auto-restart on BOTH `onend` and `onerror` while call is active & unmuted
-  // - Immediate translation on `isFinal` + 2.5s silence fallback timer on `interimResults`!
-  const isCallActive = open && cameraReady && micOn && callState !== "ended";
+  // ZERO-CONFLICT WEBRTC STREAM AUDIO CAPTURE (MediaRecorder + Web Audio VAD)
+  // Reads directly from existing localStream audio tracks — NEVER opens window.SpeechRecognition!
+  const isAudioCaptureActive =
+    open &&
+    cameraReady &&
+    micOn &&
+    !sttNeedsKey &&
+    callState !== "ended";
 
   useEffect(() => {
-    if (!isCallActive) {
-      if (silenceFallbackTimerRef.current !== null) {
-        window.clearTimeout(silenceFallbackTimerRef.current);
-        silenceFallbackTimerRef.current = null;
-      }
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Ignore
-        }
-        recognitionRef.current = null;
-      }
+    if (!isAudioCaptureActive) return;
+
+    const stream = localStreamRef.current;
+    const audioTracks = stream?.getAudioTracks() ?? [];
+    if (!audioTracks.length || typeof MediaRecorder === "undefined") {
       return;
     }
 
-    const SpeechCtor =
-      (
-        window as unknown as {
-          SpeechRecognition?: new () => SpeechRecognitionLike;
-          webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-        }
-      ).SpeechRecognition ||
-      (
-        window as unknown as {
-          webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-        }
-      ).webkitSpeechRecognition;
+    let stopped = false;
+    const audioOnlyStream = new MediaStream(audioTracks);
+    const mimeType = pickSupportedAudioMime();
 
-    if (!SpeechCtor) {
-      const noSupportTimer = window.setTimeout(() => {
-        setSpeechSupported(false);
-        setIsListening(false);
-      }, 0);
-      return () => window.clearTimeout(noSupportTimer);
+    // Web Audio API Voice Activity Detector (RMS energy) so silence chunks are never uploaded!
+    let audioCtx: AudioContext | null = null;
+    let vadInterval: number | null = null;
+    let peakRmsInWindow = 0;
+
+    try {
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (AudioCtxCtor) {
+        audioCtx = new AudioCtxCtor();
+        const source = audioCtx.createMediaStreamSource(audioOnlyStream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const timeDomain = new Float32Array(analyser.fftSize);
+
+        vadInterval = window.setInterval(() => {
+          if (stopped) return;
+          analyser.getFloatTimeDomainData(timeDomain);
+          let sumSq = 0;
+          for (let i = 0; i < timeDomain.length; i += 1) {
+            sumSq += timeDomain[i] * timeDomain[i];
+          }
+          const rms = Math.sqrt(sumSq / timeDomain.length);
+          if (rms > peakRmsInWindow) peakRmsInWindow = rms;
+          setIsVoiceActive(rms > VAD_VOICE_THRESHOLD);
+        }, 120);
+      }
+    } catch {
+      // If AudioContext unavailable, allow recording chunks directly
+      peakRmsInWindow = VAD_VOICE_THRESHOLD + 0.05;
     }
 
-    let active = true;
-    let restartTimer: number | null = null;
-    const rec = new SpeechCtor();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
+    let recorder: MediaRecorder | null = null;
+    let cycleTimer: number | null = null;
 
-    const scheduleRestart = () => {
-      if (!active) return;
-      if (restartTimer !== null) window.clearTimeout(restartTimer);
-      restartTimer = window.setTimeout(() => {
-        if (!active) return;
-        try {
-          rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
-          rec.start();
-        } catch {
-          // Ignore if already started; next cycle recovers
-        }
-      }, 200);
-    };
+    const startChunkCycle = () => {
+      if (stopped) return;
+      const chunks: BlobPart[] = [];
+      peakRmsInWindow = 0;
 
-    rec.onstart = () => {
-      if (active) setIsListening(true);
-    };
-
-    rec.onresult = (event) => {
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const chunk = event.results[i][0]?.transcript ?? "";
-        if (event.results[i].isFinal) {
-          if (silenceFallbackTimerRef.current !== null) {
-            window.clearTimeout(silenceFallbackTimerRef.current);
-            silenceFallbackTimerRef.current = null;
-          }
-          pendingInterimRef.current = "";
-          setInterimText("");
-          void publishSubtitle(chunk);
-        } else {
-          interim += chunk;
-        }
-      }
-
-      const trimmedInterim = interim.trim();
-      setInterimText(trimmedInterim);
-
-      // 2.5-second silence fallback timer so Android Chrome ALWAYS delivers Thai subtitles
-      // even when the Android Speech engine drops `isFinal`!
-      if (trimmedInterim) {
-        pendingInterimRef.current = trimmedInterim;
-        if (silenceFallbackTimerRef.current !== null) {
-          window.clearTimeout(silenceFallbackTimerRef.current);
-        }
-        silenceFallbackTimerRef.current = window.setTimeout(() => {
-          const phraseToFlush = pendingInterimRef.current.trim();
-          if (phraseToFlush && active) {
-            pendingInterimRef.current = "";
-            setInterimText("");
-            void publishSubtitle(phraseToFlush);
-          }
-        }, 2500);
-      }
-    };
-
-    rec.onerror = (ev) => {
-      setIsListening(false);
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-        setSpeechSupported(false);
-        active = false;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(audioOnlyStream, {
+              mimeType,
+              audioBitsPerSecond: 32000,
+            })
+          : new MediaRecorder(audioOnlyStream);
+      } catch {
         return;
       }
-      // Recover seamlessly from Android Chrome `no-speech`, `aborted`, or `network` dropouts after 200ms
-      scheduleRestart();
-    };
 
-    rec.onend = () => {
-      setIsListening(false);
-      // Flush any trailing interim phrase if Android ended recognition abruptly
-      const trailing = pendingInterimRef.current.trim();
-      if (trailing && active) {
-        pendingInterimRef.current = "";
-        setInterimText("");
-        void publishSubtitle(trailing);
-      }
-      scheduleRestart();
-    };
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
 
-    const bootTimer = window.setTimeout(() => {
-      if (!active) return;
+      recorder.onstop = () => {
+        const hadVoice = peakRmsInWindow >= VAD_VOICE_THRESHOLD;
+        if (!stopped && hadVoice && chunks.length > 0) {
+          const blob = new Blob(chunks, {
+            type: mimeType || "audio/webm",
+          });
+          void uploadAudioChunkForTranslation(blob);
+        }
+        if (!stopped) {
+          startChunkCycle();
+        }
+      };
+
       try {
-        rec.start();
-        recognitionRef.current = rec;
+        recorder.start();
       } catch {
-        scheduleRestart();
+        return;
       }
-    }, 350);
+
+      cycleTimer = window.setTimeout(() => {
+        if (recorder && recorder.state === "recording") {
+          try {
+            recorder.stop();
+          } catch {
+            // Ignore
+          }
+        }
+      }, AUDIO_CHUNK_MS);
+    };
+
+    startChunkCycle();
 
     return () => {
-      active = false;
-      window.clearTimeout(bootTimer);
-      if (restartTimer !== null) window.clearTimeout(restartTimer);
-      if (silenceFallbackTimerRef.current !== null) {
-        window.clearTimeout(silenceFallbackTimerRef.current);
-        silenceFallbackTimerRef.current = null;
+      stopped = true;
+      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
+      if (vadInterval !== null) window.clearInterval(vadInterval);
+      if (recorder && recorder.state === "recording") {
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore
+        }
       }
-      try {
-        rec.stop();
-      } catch {
-        // Ignore
+      if (audioCtx) {
+        void audioCtx.close().catch(() => {});
       }
-      recognitionRef.current = null;
-      setIsListening(false);
+      setIsVoiceActive(false);
     };
-  }, [isCallActive, publishSubtitle, speakerLang]);
+  }, [
+    isAudioCaptureActive,
+    streamVersion,
+    uploadAudioChunkForTranslation,
+  ]);
 
-  // Room-Scoped Ephemeral Backup Polling every 1.2s (NEVER leaks past calls!)
+  // Room-Scoped Ephemeral Backup Polling every 1.2s + Remote Hangup Detection
   useEffect(() => {
-    if (!open) return;
+    if (!open || callState === "ended") return;
     let active = true;
 
     const poll = async () => {
@@ -891,10 +952,7 @@ export function BeautyVideoCallStudio({
           data.callSession?.status === "ended" &&
           (callState === "ringing" || callState === "active")
         ) {
-          wipeCaptions();
-          activeCallRoomIdRef.current = null;
-          setCallState("ended");
-          setRemoteConnected(false);
+          terminateCallToEndedCard(false);
         }
       } catch {
         // Retry on next tick
@@ -908,7 +966,14 @@ export function BeautyVideoCallStudio({
       window.clearTimeout(initId);
       window.clearInterval(id);
     };
-  }, [apiBase, callState, fanId, mergeSubtitles, open, wipeCaptions]);
+  }, [
+    apiBase,
+    callState,
+    fanId,
+    mergeSubtitles,
+    open,
+    terminateCallToEndedCard,
+  ]);
 
   // 1. Toggle Mic (Mute / Unmute)
   const toggleMic = () => {
@@ -945,6 +1010,7 @@ export function BeautyVideoCallStudio({
     if (newAudioTrack) newAudioTrack.enabled = micOn;
     localStreamRef.current = newStream;
     bindLocalVideoElement(newStream);
+    setStreamVersion((v) => v + 1);
   };
 
   // 3. Toggle Camera (On / Off)
@@ -956,34 +1022,9 @@ export function BeautyVideoCallStudio({
     });
   };
 
-  // 4. End Call cleanly + IMMEDIATELY wipe ephemeral captions on both sides!
+  // 4. End Call cleanly -> Stops tracks, clears video, wipes captions, shows Call Ended summary & returns!
   const handleEndCall = () => {
-    const endingRoomId = activeCallRoomIdRef.current ?? undefined;
-    if (dataConnRef.current?.open) {
-      dataConnRef.current.send({ type: "end", callRoomId: endingRoomId });
-    }
-    mediaCallRef.current?.close();
-    peerRef.current?.destroy();
-    wipeCaptions();
-    activeCallRoomIdRef.current = null;
-    setCallState("ended");
-    setRemoteConnected(false);
-
-    void fetch(`${apiBase}/api/call`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
-      },
-      body: JSON.stringify({
-        action: "end",
-        fanId,
-        callRoomId: endingRoomId,
-        speaker: role,
-      }),
-    }).catch(() => {});
-
-    onClose();
+    terminateCallToEndedCard(true);
   };
 
   const handleUnmuteRemote = () => {
@@ -995,15 +1036,79 @@ export function BeautyVideoCallStudio({
       .catch(() => {});
   };
 
-  const handleFallbackSend = async (e: React.FormEvent) => {
+  const handleManualSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fallbackCaption.trim()) return;
-    const text = fallbackCaption;
-    setFallbackCaption("");
-    await publishSubtitle(text);
+    if (!manualCaption.trim()) return;
+    const text = manualCaption;
+    setManualCaption("");
+    await publishManualCaption(text);
   };
 
   if (!open) return null;
+
+  // CLEAN "CALL ENDED" SUMMARY CARD (Replaces dark video screen immediately on hangup/remote disconnect!)
+  if (callState === "ended") {
+    const isThaiUi = role === "dolly" || fanLang === "th";
+    const backBtnLabel =
+      role === "dolly"
+        ? "กลับหน้า Dolly VJ Studio"
+        : isThaiUi
+          ? "กลับหน้าหลัก"
+          : ui.callBackHome;
+
+    return (
+      <div
+        id="call-ended-summary-overlay"
+        className="fixed inset-0 z-[110] flex items-center justify-center px-5"
+        style={{
+          background:
+            "radial-gradient(circle at 50% 25%, rgba(255, 46, 136, 0.24) 0%, rgba(10, 8, 15, 0.96) 58%, rgba(6, 5, 10, 0.99) 100%)",
+          backdropFilter: "blur(20px)",
+          WebkitBackdropFilter: "blur(20px)",
+        }}
+      >
+        <div className="glass-dolly w-full max-w-sm rounded-[34px] border border-[#ff4d94]/40 p-7 text-center shadow-[0_24px_80px_-16px_rgba(255,46,136,0.5)]">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#ffb6d9]/30 bg-[#ff4d94]/20 text-[#ff7bb6]">
+            <CheckCircle2 className="h-8 w-8" />
+          </div>
+
+          <h2 className="mt-4 font-[family-name:var(--font-display)] text-2xl font-extrabold text-[#fff5f9]">
+            {isThaiUi ? "วางสายเรียบร้อยแล้ว" : ui.callEnded}
+          </h2>
+
+          <p className="mt-1.5 text-sm font-medium text-[#ffd6e9]">
+            {peerDisplayName}
+            {callSeconds > 0 ? ` · ${formatDuration(callSeconds)}` : ""}
+          </p>
+
+          <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/14 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-200">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>
+              {isThaiUi
+                ? "ล้างข้อความแปลภาษาทั้งหมดเรียบร้อยแล้ว"
+                : "All live captions wiped cleanly"}
+            </span>
+          </div>
+
+          <button
+            id="call-ended-back-btn"
+            type="button"
+            onClick={onClose}
+            className="btn-dolly-primary mt-6 flex w-full items-center justify-center gap-2 rounded-full px-6 py-4 text-sm font-extrabold shadow-[0_14px_34px_-8px_rgba(255,46,136,0.85)]"
+          >
+            <ArrowLeft className="h-4.5 w-4.5" />
+            <span>{backBtnLabel}</span>
+          </button>
+
+          <p className="mt-3 text-[11px] text-[#a58f9c]">
+            {isThaiUi
+              ? `กำลังกลับหน้าหลักอัตโนมัติใน ${autoExitSeconds} วินาที...`
+              : `Returning automatically in ${autoExitSeconds}s...`}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const statusText =
     callState === "active" && remoteConnected
@@ -1012,11 +1117,9 @@ export function BeautyVideoCallStudio({
         ? role === "dolly"
           ? ui.callRingingFan
           : ui.callRingingDolly
-        : callState === "ended"
-          ? ui.callEnded
-          : cameraReady
-            ? ui.callConnecting
-            : ui.callCameraOpening;
+        : cameraReady
+          ? ui.callConnecting
+          : ui.callCameraOpening;
 
   const isLocalMain = !remoteConnected || swapPip;
   const visibleCaptions = subtitles.slice(-3);
@@ -1113,6 +1216,7 @@ export function BeautyVideoCallStudio({
                     localStreamRef.current = stream;
                     bindLocalVideoElement(stream);
                     setCameraReady(true);
+                    setStreamVersion((v) => v + 1);
                     if (autoConnect) {
                       hasAutoConnectedRef.current = true;
                       void connectLiveCall(stream);
@@ -1157,15 +1261,17 @@ export function BeautyVideoCallStudio({
                   className={`h-2 w-2 rounded-full ${
                     isTranslating
                       ? "animate-ping bg-[#ff4d94]"
-                      : isListening
+                      : isVoiceActive
                         ? "animate-pulse bg-emerald-400"
-                        : "bg-white/40"
+                        : micOn
+                          ? "bg-emerald-400/70"
+                          : "bg-white/40"
                   }`}
                 />
                 <span>
                   {isTranslating
                     ? ui.callTranslating
-                    : isListening
+                    : micOn && !sttNeedsKey
                       ? ui.callListening
                       : ui.callLiveSubtitlesReady}
                 </span>
@@ -1173,7 +1279,7 @@ export function BeautyVideoCallStudio({
             </div>
 
             {/* High-Contrast Semi-Transparent Floating Subtitle Box */}
-            {(visibleCaptions.length > 0 || interimText) && (
+            {visibleCaptions.length > 0 && (
               <div
                 ref={captionBoxRef}
                 className="max-h-44 space-y-2 overflow-y-auto rounded-2xl border border-white/18 bg-black/75 px-4 py-3 backdrop-blur-md"
@@ -1221,25 +1327,19 @@ export function BeautyVideoCallStudio({
                     </div>
                   );
                 })}
-
-                {interimText && (
-                  <p className="text-xs italic text-[#ffd6e9]/90" dir="auto">
-                    {interimText}…
-                  </p>
-                )}
               </div>
             )}
 
-            {/* Minimal fallback caption input ONLY if browser lacks Web Speech API */}
-            {!speechSupported && (
+            {/* Compact fallback caption bar shown ONLY if server STT key isn't configured yet */}
+            {sttNeedsKey && (
               <form
-                onSubmit={handleFallbackSend}
+                onSubmit={(e) => void handleManualSend(e)}
                 className="flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1.5 backdrop-blur-md"
               >
                 <input
                   type="text"
-                  value={fallbackCaption}
-                  onChange={(e) => setFallbackCaption(e.target.value)}
+                  value={manualCaption}
+                  onChange={(e) => setManualCaption(e.target.value)}
                   placeholder={ui.callTypeCaptionPlaceholder}
                   className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-white/55 focus:outline-none"
                 />
@@ -1304,6 +1404,7 @@ export function BeautyVideoCallStudio({
 
             {/* 4. End Call (Red Button) */}
             <button
+              id="call-end-btn"
               type="button"
               onClick={handleEndCall}
               aria-label="End video call"

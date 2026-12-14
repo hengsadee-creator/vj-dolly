@@ -9,6 +9,12 @@ import {
   type LiveCallSubtitle,
   type PrivateFanThread,
 } from "@/lib/chat-store";
+import {
+  appendEphemeralSubtitle,
+  readEphemeralSubtitles,
+  SAFE_ROOM_ID,
+  wipeEphemeralRoom,
+} from "@/lib/ephemeral-call-rooms";
 import { notifyTelegramAdmins, notifyTelegramFan } from "@/lib/telegram";
 import { translateText } from "@/lib/translate";
 import { sendFanPersonalPush } from "@/lib/web-push";
@@ -16,49 +22,6 @@ import { sendFanPersonalPush } from "@/lib/web-push";
 export const dynamic = "force-dynamic";
 
 const SAFE_FAN_ID = /^[a-zA-Z0-9:_-]{4,80}$/;
-const SAFE_ROOM_ID = /^[a-zA-Z0-9_-]{8,80}$/;
-const EPHEMERAL_ROOM_TTL_MS = 15 * 60 * 1000;
-
-// Strictly ephemeral in-memory caption buffer keyed ONLY by unique single-use callRoomId (UUID v4).
-// NEVER persisted to PostgreSQL or shared across callers/sessions.
-const ephemeralRoomCaptions = new Map<
-  string,
-  { expiresAt: number; items: LiveCallSubtitle[] }
->();
-
-function pruneExpiredRooms() {
-  const now = Date.now();
-  for (const [key, entry] of ephemeralRoomCaptions.entries()) {
-    if (entry.expiresAt <= now) {
-      ephemeralRoomCaptions.delete(key);
-    }
-  }
-}
-
-function appendEphemeralSubtitle(
-  callRoomId: string,
-  sub: LiveCallSubtitle
-): LiveCallSubtitle[] {
-  pruneExpiredRooms();
-  const prev = ephemeralRoomCaptions.get(callRoomId)?.items ?? [];
-  const next = [...prev, sub].slice(-20);
-  ephemeralRoomCaptions.set(callRoomId, {
-    expiresAt: Date.now() + EPHEMERAL_ROOM_TTL_MS,
-    items: next,
-  });
-  return next;
-}
-
-function readEphemeralSubtitles(callRoomId?: string): LiveCallSubtitle[] {
-  if (!callRoomId || !SAFE_ROOM_ID.test(callRoomId)) return [];
-  pruneExpiredRooms();
-  return ephemeralRoomCaptions.get(callRoomId)?.items ?? [];
-}
-
-function wipeEphemeralRoom(callRoomId?: string) {
-  if (!callRoomId) return;
-  ephemeralRoomCaptions.delete(callRoomId);
-}
 
 export async function GET(req: NextRequest) {
   const fanId = req.nextUrl.searchParams.get("fanId")?.trim() ?? "";
