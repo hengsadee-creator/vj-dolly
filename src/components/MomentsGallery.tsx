@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { Cloud, Expand, Film, Heart, Play, RefreshCw, Sparkles } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { DriveMomentsPayload, GalleryMoment } from "@/lib/drive";
 import { LightboxModal } from "./LightboxModal";
 
@@ -45,13 +46,14 @@ export function MomentsGallery({
   compactTop = false,
 }: MomentsGalleryProps) {
   const { lang, dict, onboarding } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const [moments, setMoments] = useState<DriveMomentsPayload>(initialMoments);
   const [isSyncing, setIsSyncing] = useState(false);
   const [filter, setFilter] = useState<"all" | "photos" | "videos" | "loved">(
     "all"
   );
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const isThai = lang === "th";
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
 
   const syncLatestDriveMoments = useCallback(async () => {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
@@ -316,7 +318,7 @@ export function MomentsGallery({
                 : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
             }`}
           >
-            {isThai ? "รูปภาพ" : "Photos"} ({photoCount})
+            {ui.galleryPhotosFilter} ({photoCount})
           </button>
 
           <button
@@ -331,7 +333,7 @@ export function MomentsGallery({
           >
             <Film className="h-3.5 w-3.5 text-[#ffb6d9]" />
             <span>
-              {isThai ? "วิดีโอ" : "Videos"} ({videoCount})
+              {ui.galleryVideosFilter} ({videoCount})
             </span>
           </button>
 
@@ -392,6 +394,13 @@ export function MomentsGallery({
               visibleItems.length >= 4
                 ? getEditorialSpanClass(idx)
                 : "col-span-1 md:col-span-4 aspect-[3/4]";
+            const fallbackPoster =
+              PROFILE_CONFIG.fallbackMoments[
+                idx % PROFILE_CONFIG.fallbackMoments.length
+              ].src;
+            const resolvedSrc = failedThumbs[item.id]
+              ? fallbackPoster
+              : item.src;
 
             return (
               <motion.article
@@ -412,12 +421,20 @@ export function MomentsGallery({
                   className="relative block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d94]"
                 >
                   <Image
-                    src={item.src}
+                    src={resolvedSrc}
                     alt={item.alt}
                     fill
                     sizes="(max-width: 768px) 48vw, (max-width: 1200px) 42vw, 560px"
                     className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.045]"
                     style={{ objectPosition: item.focalPoint }}
+                    onError={() => {
+                      if (!failedThumbs[item.id]) {
+                        setFailedThumbs((prev) => ({
+                          ...prev,
+                          [item.id]: true,
+                        }));
+                      }
+                    }}
                   />
 
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090d]/88 via-[#09090d]/15 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95" />

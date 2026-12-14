@@ -1,27 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
-  Camera,
-  Captions,
-  FlipHorizontal2,
-  Heart,
   Mic,
   MicOff,
-  PhoneCall,
   PhoneOff,
   Send,
-  SlidersHorizontal,
-  Sparkles,
   SwitchCamera,
   Video,
   VideoOff,
   Volume2,
-  X,
 } from "lucide-react";
 import type Peer from "peerjs";
 import type { DataConnection, MediaConnection } from "peerjs";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { SupportedLang } from "@/i18n/types";
 import type { LiveCallSubtitle } from "@/lib/chat-store";
 
@@ -51,16 +43,17 @@ interface SpeechRecognitionLike {
 const SPEECH_LOCALE_MAP: Record<SupportedLang, string> = {
   en: "en-US",
   th: "th-TH",
-  zh: "zh-CN",
+  "zh-CN": "zh-CN",
   "zh-TW": "zh-TW",
   ja: "ja-JP",
   ko: "ko-KR",
-  vi: "vi-VN",
-  id: "id-ID",
-  ms: "ms-MY",
-  tl: "fil-PH",
+  ar: "ar-SA",
+  de: "de-DE",
+  fr: "fr-FR",
   es: "es-ES",
-  lo: "lo-LA",
+  it: "it-IT",
+  ru: "ru-RU",
+  id: "id-ID",
 };
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -92,6 +85,7 @@ interface BeautyVideoCallStudioProps {
   fanName: string;
   fanLang: SupportedLang;
   adminPin?: string;
+  autoConnect?: boolean;
   onClose: () => void;
 }
 
@@ -102,8 +96,12 @@ export function BeautyVideoCallStudio({
   fanName,
   fanLang,
   adminPin,
+  autoConnect = true,
   onClose,
 }: BeautyVideoCallStudioProps) {
+  const uiLang: SupportedLang = role === "dolly" ? "th" : fanLang;
+  const ui = getPortalUiCopy(uiLang);
+
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -112,47 +110,37 @@ export function BeautyVideoCallStudio({
   const mediaCallRef = useRef<MediaConnection | null>(null);
   const dataConnRef = useRef<DataConnection | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const meterRafRef = useRef<number | null>(null);
-  const chatFeedRef = useRef<HTMLDivElement>(null);
+  const hasAutoConnectedRef = useRef(false);
+  const captionBoxRef = useRef<HTMLDivElement>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
-  const [hasMicTrack, setHasMicTrack] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
-  const [mirror, setMirror] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [videoOn, setVideoOn] = useState(true);
-  const [showSliders, setShowSliders] = useState(false);
-  const [heartCount, setHeartCount] = useState(0);
 
-  // GPU CSS Beauty Filter Controls (0..100) — zero WebRTC frame drops!
-  const [skinSmooth, setSkinSmooth] = useState(40);
-  const [glowBright, setGlowBright] = useState(28);
-  const [pinkTint, setPinkTint] = useState(25);
-
-  // Real-time Call State
   const [callState, setCallState] = useState<
-    "preview" | "connecting" | "ringing" | "active" | "ended"
-  >("preview");
+    "connecting" | "ringing" | "active" | "ended"
+  >("connecting");
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [swapPip, setSwapPip] = useState(false);
-  const [connectionLabel, setConnectionLabel] = useState("พร้อมโทรวิดีโอคอล");
   const [callSeconds, setCallSeconds] = useState(0);
 
-  // Live Translated Subtitles / TikTok-style In-Call Chat
-  const [subtitlesVisible, setSubtitlesVisible] = useState(true);
-  const [voiceCcEnabled, setVoiceCcEnabled] = useState(false); // Opt-in so it NEVER steals WebRTC mic lock!
-  const [interimText, setInterimText] = useState("");
+  // Two-Way Real-Time Translation Subtitles
   const [subtitles, setSubtitles] = useState<LiveCallSubtitle[]>([]);
-  const [quickSay, setQuickSay] = useState("");
-  const [sendingSub, setSendingSub] = useState(false);
+  const [interimText, setInterimText] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(true);
+  const [fallbackCaption, setFallbackCaption] = useState("");
 
   const speakerLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const targetLang: SupportedLang = role === "dolly" ? fanLang : "th";
+  const isSameLang = speakerLang === targetLang;
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
+
+  const peerDisplayName = role === "dolly" ? fanName : "VJ Dolly";
 
   const mergeSubtitles = useCallback((incoming: LiveCallSubtitle[]) => {
     if (!incoming.length) return;
@@ -162,14 +150,14 @@ export function BeautyVideoCallStudio({
       for (const item of incoming) map.set(item.id, item);
       return Array.from(map.values())
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .slice(-30);
+        .slice(-24);
     });
   }, []);
 
-  // Auto-scroll live translated chat overlay
+  // Auto-scroll caption box smoothly when new translated lines arrive
   useEffect(() => {
-    if (chatFeedRef.current) {
-      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
+    if (captionBoxRef.current) {
+      captionBoxRef.current.scrollTop = captionBoxRef.current.scrollHeight;
     }
   }, [subtitles.length, interimText]);
 
@@ -188,7 +176,7 @@ export function BeautyVideoCallStudio({
     return `${m}:${s}`;
   };
 
-  // Attach native local video stream whenever localVideoRef mounts/swaps
+  // Bind local portrait stream cleanly
   const bindLocalVideoElement = useCallback((stream: MediaStream | null) => {
     if (!localVideoRef.current || !stream) return;
     localVideoRef.current.srcObject = stream;
@@ -197,12 +185,11 @@ export function BeautyVideoCallStudio({
     void localVideoRef.current.play().catch(() => {});
   }, []);
 
-  // Attach remote stream reliably on iOS Safari & Android Chrome
+  // Bind remote video & audio reliably on iOS Safari & Android Chrome
   const attachRemoteStream = useCallback((stream: MediaStream) => {
     remoteStreamRef.current = stream;
     setRemoteConnected(true);
     setCallState("active");
-    setConnectionLabel("เชื่อมต่อแล้ว 🟢");
 
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = stream;
@@ -214,66 +201,26 @@ export function BeautyVideoCallStudio({
     }
   }, []);
 
-  // Re-attach streams cleanly if swapPip changes
+  // Re-bind video streams if PiP is swapped or remote connects
   useEffect(() => {
     if (localStreamRef.current) bindLocalVideoElement(localStreamRef.current);
     if (remoteStreamRef.current && remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStreamRef.current;
-      void remoteVideoRef.current.play().catch(() => {});
+      remoteVideoRef.current.muted = false;
+      remoteVideoRef.current.playsInline = true;
+      void remoteVideoRef.current.play().catch(() => {
+        setAudioBlocked(true);
+      });
     }
   }, [swapPip, remoteConnected, bindLocalVideoElement]);
 
-  // Live Audio Level Meter so user VISUALLY confirms mic is working!
-  const startMicMeter = useCallback((stream: MediaStream) => {
-    if (meterRafRef.current) window.cancelAnimationFrame(meterRafRef.current);
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-
-    const audioTrack = stream.getAudioTracks()[0];
-    if (!audioTrack) {
-      setHasMicTrack(false);
-      setMicLevel(0);
-      return;
-    }
-    setHasMicTrack(true);
-
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const tick = () => {
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i += 1) sum += data[i];
-        const avg = sum / data.length;
-        setMicLevel(Math.min(100, Math.round(avg * 1.8)));
-        meterRafRef.current = window.requestAnimationFrame(tick);
-      };
-      meterRafRef.current = window.requestAnimationFrame(tick);
-    } catch {
-      // Audio meter is visual-only; mic track still active
-    }
-  }, []);
-
-  // Acquire native Camera + Microphone (9:16 unzoomed, echoCancellation on!)
+  // Acquire Portrait 9:16 Camera + Microphone in ONE permission prompt
   const acquireMedia = useCallback(
-    async (targetFacing: "user" | "environment"): Promise<MediaStream | null> => {
+    async (
+      targetFacing: "user" | "environment"
+    ): Promise<MediaStream | null> => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setMediaNotice(
-          "เบราว์เซอร์นี้ไม่รองรับกล้อง/ไมค์ (กรุณาเปิดผ่าน Chrome หรือ Safari บน HTTPS)"
-        );
+        setMediaNotice(ui.callMediaBlockedErr);
         return null;
       }
 
@@ -283,7 +230,8 @@ export function BeautyVideoCallStudio({
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: targetFacing,
+            facingMode: { ideal: targetFacing },
+            aspectRatio: { ideal: 9 / 16 },
             width: { ideal: 720 },
             height: { ideal: 1280 },
           },
@@ -294,32 +242,40 @@ export function BeautyVideoCallStudio({
           },
         });
       } catch {
-        // Fallback 1: Relax constraints
+        // Fallback 1: Relax portrait dimensions (e.g. desktop webcam)
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: true,
+            video: { facingMode: targetFacing },
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
           });
         } catch {
-          // Fallback 2: Video only (warn user clearly about mic permission)
+          // Fallback 2: Basic video + audio
           try {
             stream = await navigator.mediaDevices.getUserMedia({
               video: true,
-              audio: false,
+              audio: true,
             });
-            setMediaNotice(
-              "⚠️ เปิดกล้องได้แล้ว แต่ไม่ได้รับสิทธิ์ไมโครโฟน — กรุณาอนุญาตไมค์ในการตั้งค่าเบราว์เซอร์"
-            );
           } catch {
-            setMediaNotice(
-              "❌ ไม่สามารถเปิดกล้องหรือไมค์ได้ กรุณากดอนุญาต (Allow) กล้องและไมโครโฟนในเบราว์เซอร์"
-            );
-            return null;
+            // Fallback 3: Video only with clear mic warning
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: false,
+              });
+              setMediaNotice(ui.callMicPermissionWarn);
+            } catch {
+              setMediaNotice(ui.callMediaBlockedErr);
+              return null;
+            }
           }
         }
       }
 
-      // Lock optical/digital zoom to 1x minimum if supported
+      // Lock optical/digital zoom to 1x minimum so front camera never zooms in
       const vTrack = stream.getVideoTracks()[0];
       if (vTrack) {
         try {
@@ -338,13 +294,190 @@ export function BeautyVideoCallStudio({
 
       return stream;
     },
-    []
+    [ui.callMediaBlockedErr, ui.callMicPermissionWarn]
   );
 
-  // Start camera & mic cleanly when Studio opens
+  // Attach P2P DataChannel for instant <50ms bi-directional subtitles & hangup sync
+  const attachDataConnection = useCallback(
+    (conn: DataConnection) => {
+      dataConnRef.current = conn;
+      conn.on("data", (raw: unknown) => {
+        if (!raw || typeof raw !== "object") return;
+        const payload = raw as {
+          type?: string;
+          subtitle?: LiveCallSubtitle;
+        };
+        if (payload.type === "subtitle" && payload.subtitle) {
+          mergeSubtitles([payload.subtitle]);
+        } else if (payload.type === "end") {
+          setCallState("ended");
+          setRemoteConnected(false);
+        }
+      });
+    },
+    [mergeSubtitles]
+  );
+
+  // Connect PeerJS Video + Audio + DataChannel automatically (like LINE / IG Call)
+  const connectLiveCall = useCallback(
+    async (stream: MediaStream) => {
+      setCallState("connecting");
+      setRemoteConnected(false);
+      setAudioBlocked(false);
+      setCallSeconds(0);
+
+      if (mediaCallRef.current) {
+        mediaCallRef.current.close();
+        mediaCallRef.current = null;
+      }
+      if (dataConnRef.current) {
+        dataConnRef.current.close();
+        dataConnRef.current = null;
+      }
+      if (peerRef.current) {
+        peerRef.current.destroy();
+        peerRef.current = null;
+      }
+
+      try {
+        // 1. Check whether the other party is already ringing with a live PeerJS ID
+        const checkRes = await fetch(
+          `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
+          { cache: "no-store" }
+        );
+        const checkData = (await checkRes.json()) as {
+          callSession?: {
+            status?: string;
+            initiatedBy?: "fan" | "dolly";
+            callerPeerId?: string;
+          } | null;
+        };
+        const sess = checkData.callSession;
+        const incomingCallerPeerId =
+          sess &&
+          sess.status === "ringing" &&
+          sess.callerPeerId &&
+          ((role === "dolly" && sess.initiatedBy !== "dolly") ||
+            (role === "fan" && sess.initiatedBy === "dolly"))
+            ? sess.callerPeerId
+            : null;
+
+        // 2. Open PeerJS WebSocket Signaling with Multi-STUN + TURN Relay
+        const { Peer: PeerCtor } = await import("peerjs");
+        const safeCleanId = fanId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 14);
+        const myPeerId = `vjdolly-${role}-${safeCleanId}-${Date.now().toString(36)}`;
+
+        const peer = new PeerCtor(myPeerId, {
+          host: "0.peerjs.com",
+          port: 443,
+          path: "/",
+          secure: true,
+          config: {
+            iceServers: ICE_SERVERS,
+            iceCandidatePoolSize: 6,
+          },
+        });
+        peerRef.current = peer;
+
+        peer.on("error", (err) => {
+          console.warn("[VideoCall] Peer error:", err);
+        });
+
+        // Handle incoming Media Call when the other side answers our ring
+        peer.on("call", (incomingCall) => {
+          mediaCallRef.current = incomingCall;
+          incomingCall.answer(stream);
+          incomingCall.on("stream", (remoteStream) => {
+            attachRemoteStream(remoteStream);
+          });
+          incomingCall.on("close", () => {
+            setRemoteConnected(false);
+            setCallState("ended");
+          });
+        });
+
+        // Handle incoming P2P DataChannel for instant 2-way subtitles
+        peer.on("connection", (conn) => {
+          attachDataConnection(conn);
+        });
+
+        peer.on("open", async (openedId) => {
+          if (incomingCallerPeerId) {
+            // ANSWERING an incoming call -> Dial caller directly!
+            setCallState("active");
+
+            const mediaCall = peer.call(incomingCallerPeerId, stream);
+            mediaCallRef.current = mediaCall;
+            mediaCall.on("stream", (remoteStream) => {
+              attachRemoteStream(remoteStream);
+            });
+            mediaCall.on("close", () => {
+              setRemoteConnected(false);
+              setCallState("ended");
+            });
+
+            const dataConn = peer.connect(incomingCallerPeerId, {
+              reliable: true,
+            });
+            attachDataConnection(dataConn);
+
+            await fetch(`${apiBase}/api/call`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+              },
+              body: JSON.stringify({
+                action: "accept",
+                fanId,
+                fanName,
+                fanLang,
+                speaker: role,
+                peerId: openedId,
+              }),
+            }).catch(() => {});
+          } else {
+            // INITIATING a new call -> Register PeerJS ID & Ring peer!
+            setCallState("ringing");
+
+            await fetch(`${apiBase}/api/call`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+              },
+              body: JSON.stringify({
+                action: "request",
+                fanId,
+                fanName,
+                fanLang,
+                speaker: role,
+                peerId: openedId,
+              }),
+            }).catch(() => {});
+          }
+        });
+      } catch {
+        setCallState("ringing");
+      }
+    },
+    [
+      adminPin,
+      apiBase,
+      attachDataConnection,
+      attachRemoteStream,
+      fanId,
+      fanLang,
+      fanName,
+      role,
+    ]
+  );
+
+  // Auto-request Camera + Mic & auto-start PeerJS Call immediately on open
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    hasAutoConnectedRef.current = false;
 
     const init = async () => {
       const stream = await acquireMedia("user");
@@ -356,19 +489,18 @@ export function BeautyVideoCallStudio({
 
       localStreamRef.current = stream;
       bindLocalVideoElement(stream);
-      startMicMeter(stream);
       setCameraReady(true);
+
+      if (autoConnect && !hasAutoConnectedRef.current) {
+        hasAutoConnectedRef.current = true;
+        void connectLiveCall(stream);
+      }
     };
 
     void init();
 
     return () => {
       cancelled = true;
-      if (meterRafRef.current) window.cancelAnimationFrame(meterRafRef.current);
-      if (audioCtxRef.current) {
-        void audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
@@ -395,49 +527,17 @@ export function BeautyVideoCallStudio({
       }
       setCameraReady(false);
       setRemoteConnected(false);
-      setCallState("preview");
+      setCallState("connecting");
       setCallSeconds(0);
     };
-  }, [acquireMedia, bindLocalVideoElement, open, startMicMeter]);
+  }, [acquireMedia, autoConnect, bindLocalVideoElement, connectLiveCall, open]);
 
-  // Switch Front / Back Camera LIVE without dropping the active WebRTC call!
-  const handleSwitchCamera = async () => {
-    const nextFacing = facingMode === "user" ? "environment" : "user";
-    setFacingMode(nextFacing);
-    setMirror(nextFacing === "user");
-
-    const newStream = await acquireMedia(nextFacing);
-    if (!newStream) return;
-
-    const newVideoTrack = newStream.getVideoTracks()[0];
-    const newAudioTrack = newStream.getAudioTracks()[0];
-
-    // Replace video track inside active PeerJS WebRTC connection live!
-    const peerConn = mediaCallRef.current?.peerConnection;
-    if (peerConn && newVideoTrack) {
-      const sender = peerConn
-        .getSenders()
-        .find((s) => s.track?.kind === "video");
-      if (sender) {
-        await sender.replaceTrack(newVideoTrack).catch(() => {});
-      }
-    }
-
-    // Stop old tracks & swap local preview
-    localStreamRef.current?.getTracks().forEach((t) => t.stop());
-    if (newVideoTrack) newVideoTrack.enabled = videoOn;
-    if (newAudioTrack) newAudioTrack.enabled = micOn;
-    localStreamRef.current = newStream;
-    bindLocalVideoElement(newStream);
-    startMicMeter(newStream);
-  };
-
-  // Send translated message/subtitle to Server (Cloud DB) AND instantly over PeerJS DataChannel (<50ms!)
+  // Translate & broadcast spoken subtitle BOTH via Server (PostgreSQL) AND PeerJS DataChannel (<50ms)
   const publishSubtitle = useCallback(
     async (spokenText: string) => {
       const clean = spokenText.trim();
       if (!clean) return;
-      setSendingSub(true);
+      setIsTranslating(true);
 
       try {
         const res = await fetch(`${apiBase}/api/call`, {
@@ -449,9 +549,11 @@ export function BeautyVideoCallStudio({
           body: JSON.stringify({
             action: "subtitle",
             fanId,
+            fanLang,
             speaker: role,
             text: clean,
             sourceLang: speakerLang,
+            targetLang,
           }),
         });
 
@@ -462,7 +564,6 @@ export function BeautyVideoCallStudio({
           };
           if (data.subtitle) {
             mergeSubtitles([data.subtitle]);
-            // Push INSTANTLY over P2P DataChannel so the other person sees it in <50ms!
             if (dataConnRef.current?.open) {
               dataConnRef.current.send({
                 type: "subtitle",
@@ -473,17 +574,26 @@ export function BeautyVideoCallStudio({
           if (data.subtitles) mergeSubtitles(data.subtitles);
         }
       } catch {
-        // Network retry handled by backup poll
+        // Backup polling handles transient glitches
       } finally {
-        setSendingSub(false);
+        setIsTranslating(false);
       }
     },
-    [adminPin, apiBase, fanId, mergeSubtitles, role, speakerLang]
+    [
+      adminPin,
+      apiBase,
+      fanId,
+      fanLang,
+      mergeSubtitles,
+      role,
+      speakerLang,
+      targetLang,
+    ]
   );
 
-  // Opt-in Live Voice-to-Text CC (ONLY runs when user taps the CC Mic toggle, never steals WebRTC mic on load!)
+  // Automatic Continuous Speech-to-Text for Two-Way Live Translation
   useEffect(() => {
-    if (!open || !voiceCcEnabled) {
+    if (!open || !cameraReady || !micOn || callState === "ended") {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
@@ -508,13 +618,24 @@ export function BeautyVideoCallStudio({
         }
       ).webkitSpeechRecognition;
 
-    if (!SpeechCtor) return;
+    if (!SpeechCtor) {
+      const noSupportTimer = window.setTimeout(() => {
+        setSpeechSupported(false);
+        setIsListening(false);
+      }, 0);
+      return () => window.clearTimeout(noSupportTimer);
+    }
 
     let active = true;
+    let restartTimer: number | null = null;
     const rec = new SpeechCtor();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
+
+    rec.onstart = () => {
+      if (active) setIsListening(true);
+    };
 
     rec.onresult = (event) => {
       let interim = "";
@@ -527,42 +648,57 @@ export function BeautyVideoCallStudio({
           interim += chunk;
         }
       }
-      if (interim) setInterimText(interim);
+      setInterimText(interim);
     };
 
-    rec.onerror = () => {
-      setVoiceCcEnabled(false);
-    };
-
-    rec.onend = () => {
-      if (active) {
-        try {
-          rec.start();
-        } catch {
-          setVoiceCcEnabled(false);
-        }
+    rec.onerror = (ev) => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        setIsListening(false);
+        setSpeechSupported(false);
+        active = false;
       }
     };
 
-    try {
-      rec.start();
-      recognitionRef.current = rec;
-    } catch {
-      // Blocked by browser
-    }
+    rec.onend = () => {
+      setIsListening(false);
+      if (active) {
+        restartTimer = window.setTimeout(() => {
+          if (!active) return;
+          try {
+            rec.start();
+          } catch {
+            // Browser temporarily locked audio focus; next retry will pick up
+          }
+        }, 450);
+      }
+    };
+
+    // Short delay so WebRTC audio track binds cleanly before starting STT
+    const bootTimer = window.setTimeout(() => {
+      if (!active) return;
+      try {
+        rec.start();
+        recognitionRef.current = rec;
+      } catch {
+        setSpeechSupported(false);
+      }
+    }, 600);
 
     return () => {
       active = false;
+      window.clearTimeout(bootTimer);
+      if (restartTimer !== null) window.clearTimeout(restartTimer);
       try {
         rec.stop();
       } catch {
         // Ignore
       }
       recognitionRef.current = null;
+      setIsListening(false);
     };
-  }, [open, publishSubtitle, speakerLang, voiceCcEnabled]);
+  }, [callState, cameraReady, micOn, open, publishSubtitle, speakerLang]);
 
-  // Backup polling for subtitles & remote hangup (every 2s while studio is open)
+  // Guaranteed Cloud DB backup polling every 1.2s for 2-way subtitles & hangup sync
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -575,11 +711,7 @@ export function BeautyVideoCallStudio({
         );
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
-          callSession?: {
-            status?: string;
-            initiatedBy?: "fan" | "dolly";
-            callerPeerId?: string;
-          } | null;
+          callSession?: { status?: string } | null;
           subtitles?: LiveCallSubtitle[];
         };
 
@@ -593,15 +725,14 @@ export function BeautyVideoCallStudio({
         ) {
           setCallState("ended");
           setRemoteConnected(false);
-          setConnectionLabel("อีกฝั่งวางสายแล้ว");
         }
       } catch {
-        // Keep polling
+        // Retry on next tick
       }
     };
 
-    const initId = window.setTimeout(() => void poll(), 300);
-    const id = window.setInterval(() => void poll(), 2000);
+    const initId = window.setTimeout(() => void poll(), 350);
+    const id = window.setInterval(() => void poll(), 1200);
     return () => {
       active = false;
       window.clearTimeout(initId);
@@ -609,198 +740,7 @@ export function BeautyVideoCallStudio({
     };
   }, [apiBase, callState, fanId, mergeSubtitles, open]);
 
-  const attachDataConnection = useCallback(
-    (conn: DataConnection) => {
-      dataConnRef.current = conn;
-      conn.on("data", (raw: unknown) => {
-        if (!raw || typeof raw !== "object") return;
-        const payload = raw as {
-          type?: string;
-          subtitle?: LiveCallSubtitle;
-        };
-        if (payload.type === "subtitle" && payload.subtitle) {
-          mergeSubtitles([payload.subtitle]);
-        } else if (payload.type === "heart") {
-          setHeartCount((c) => c + 1);
-        } else if (payload.type === "end") {
-          setCallState("ended");
-          setRemoteConnected(false);
-          setConnectionLabel("อีกฝั่งวางสายแล้ว");
-        }
-      });
-    },
-    [mergeSubtitles]
-  );
-
-  // Start or Answer Real PeerJS Video Call (LINE / Messenger Speed!)
-  const startOrAcceptVideoCall = async () => {
-    // Unlock audio context & remote video element synchronously inside user's tap!
-    if (audioCtxRef.current?.state === "suspended") {
-      void audioCtxRef.current.resume().catch(() => {});
-    }
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.muted = false;
-      remoteVideoRef.current.playsInline = true;
-    }
-
-    const stream = localStreamRef.current;
-    if (!stream) {
-      setMediaNotice("กำลังเปิดกล้องและไมค์ กรุณารอสักครู่แล้วกดอีกครั้ง");
-      return;
-    }
-
-    setCallState("connecting");
-    setRemoteConnected(false);
-    setAudioBlocked(false);
-    setCallSeconds(0);
-    setConnectionLabel("กำลังเชื่อมสัญญาณ...");
-
-    // Tear down any previous peer cleanly
-    if (mediaCallRef.current) {
-      mediaCallRef.current.close();
-      mediaCallRef.current = null;
-    }
-    if (dataConnRef.current) {
-      dataConnRef.current.close();
-      dataConnRef.current = null;
-    }
-    if (peerRef.current) {
-      peerRef.current.destroy();
-      peerRef.current = null;
-    }
-
-    try {
-      // 1. Check whether the other party is ALREADY ringing us with a live PeerJS ID!
-      const checkRes = await fetch(
-        `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
-        { cache: "no-store" }
-      );
-      const checkData = (await checkRes.json()) as {
-        callSession?: {
-          status?: string;
-          initiatedBy?: "fan" | "dolly";
-          callerPeerId?: string;
-        } | null;
-      };
-      const sess = checkData.callSession;
-      const incomingCallerPeerId =
-        sess &&
-        sess.status === "ringing" &&
-        sess.callerPeerId &&
-        ((role === "dolly" && sess.initiatedBy !== "dolly") ||
-          (role === "fan" && sess.initiatedBy === "dolly"))
-          ? sess.callerPeerId
-          : null;
-
-      // 2. Connect to PeerJS WebSocket Signaling Server with Multi-STUN + TURN Relay
-      const { Peer: PeerCtor } = await import("peerjs");
-      const safeCleanId = fanId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 14);
-      const myPeerId = `vjdolly-${role}-${safeCleanId}-${Date.now().toString(36)}`;
-
-      const peer = new PeerCtor(myPeerId, {
-        host: "0.peerjs.com",
-        port: 443,
-        path: "/",
-        secure: true,
-        config: {
-          iceServers: ICE_SERVERS,
-          iceCandidatePoolSize: 6,
-        },
-      });
-      peerRef.current = peer;
-
-      peer.on("error", (err) => {
-        console.warn("[BeautyVideoCallStudio] Peer error:", err);
-        setConnectionLabel("สัญญาณขัดข้อง ลองกดโทรใหม่อีกครั้ง");
-      });
-
-      // Handle incoming Media Call (when WE initiated and the other side answers!)
-      peer.on("call", (incomingCall) => {
-        mediaCallRef.current = incomingCall;
-        setConnectionLabel("อีกฝั่งรับสายแล้ว กำลังเปิดภาพ...");
-        incomingCall.answer(stream);
-        incomingCall.on("stream", (remoteStream) => {
-          attachRemoteStream(remoteStream);
-        });
-        incomingCall.on("close", () => {
-          setRemoteConnected(false);
-          setCallState("ended");
-          setConnectionLabel("วางสายแล้ว");
-        });
-      });
-
-      // Handle incoming P2P DataChannel for <50ms translated subtitles!
-      peer.on("connection", (conn) => {
-        attachDataConnection(conn);
-      });
-
-      peer.on("open", async (openedId) => {
-        if (incomingCallerPeerId) {
-          // WE ARE ANSWERING AN INCOMING CALL -> Dial caller's PeerJS ID immediately!
-          setCallState("active");
-          setConnectionLabel("กำลังรับสายและเปิดกล้อง 2 ฝั่ง...");
-
-          const mediaCall = peer.call(incomingCallerPeerId, stream);
-          mediaCallRef.current = mediaCall;
-          mediaCall.on("stream", (remoteStream) => {
-            attachRemoteStream(remoteStream);
-          });
-          mediaCall.on("close", () => {
-            setRemoteConnected(false);
-            setCallState("ended");
-            setConnectionLabel("วางสายแล้ว");
-          });
-
-          const dataConn = peer.connect(incomingCallerPeerId, {
-            reliable: true,
-          });
-          attachDataConnection(dataConn);
-
-          await fetch(`${apiBase}/api/call`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
-            },
-            body: JSON.stringify({
-              action: "accept",
-              fanId,
-              speaker: role,
-              peerId: openedId,
-            }),
-          }).catch(() => {});
-        } else {
-          // WE ARE INITIATING A NEW CALL -> Register our PeerJS ID & Ring the other side!
-          setCallState("ringing");
-          setConnectionLabel(
-            role === "dolly"
-              ? "กำลังโทรหาแฟนคลับ... รออีกฝั่งรับสาย"
-              : "กำลังโทรหา VJ Dolly... รอดอลลี่รับสาย"
-          );
-
-          await fetch(`${apiBase}/api/call`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
-            },
-            body: JSON.stringify({
-              action: "request",
-              fanId,
-              fanName,
-              fanLang,
-              speaker: role,
-              peerId: openedId,
-            }),
-          }).catch(() => {});
-        }
-      });
-    } catch {
-      setCallState("preview");
-      setConnectionLabel("ไม่สามารถเริ่มสายได้ ลองกดอีกครั้ง");
-    }
-  };
-
+  // 1. Toggle Mic (Mute / Unmute)
   const toggleMic = () => {
     const next = !micOn;
     setMicOn(next);
@@ -809,6 +749,35 @@ export function BeautyVideoCallStudio({
     });
   };
 
+  // 2. Switch Camera (Front / Back) live without dropping WebRTC stream
+  const handleSwitchCamera = async () => {
+    const nextFacing = facingMode === "user" ? "environment" : "user";
+    setFacingMode(nextFacing);
+
+    const newStream = await acquireMedia(nextFacing);
+    if (!newStream) return;
+
+    const newVideoTrack = newStream.getVideoTracks()[0];
+    const newAudioTrack = newStream.getAudioTracks()[0];
+
+    const peerConn = mediaCallRef.current?.peerConnection;
+    if (peerConn && newVideoTrack) {
+      const sender = peerConn
+        .getSenders()
+        .find((s) => s.track?.kind === "video");
+      if (sender) {
+        await sender.replaceTrack(newVideoTrack).catch(() => {});
+      }
+    }
+
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    if (newVideoTrack) newVideoTrack.enabled = videoOn;
+    if (newAudioTrack) newAudioTrack.enabled = micOn;
+    localStreamRef.current = newStream;
+    bindLocalVideoElement(newStream);
+  };
+
+  // 3. Toggle Camera (On / Off)
   const toggleVideo = () => {
     const next = !videoOn;
     setVideoOn(next);
@@ -817,16 +786,8 @@ export function BeautyVideoCallStudio({
     });
   };
 
-  const handleUnmuteRemote = () => {
-    if (!remoteVideoRef.current) return;
-    remoteVideoRef.current.muted = false;
-    void remoteVideoRef.current
-      .play()
-      .then(() => setAudioBlocked(false))
-      .catch(() => {});
-  };
-
-  const endCall = async () => {
+  // 4. End Call cleanly
+  const handleEndCall = () => {
     if (dataConnRef.current?.open) {
       dataConnRef.current.send({ type: "end" });
     }
@@ -847,457 +808,309 @@ export function BeautyVideoCallStudio({
     onClose();
   };
 
-  const cssBeautyFilter = `brightness(${(1 + glowBright * 0.003).toFixed(3)}) contrast(${(
-    1 -
-    skinSmooth * 0.001 +
-    glowBright * 0.0006
-  ).toFixed(3)}) saturate(${(1 + pinkTint * 0.0025).toFixed(3)})`;
+  const handleUnmuteRemote = () => {
+    if (!remoteVideoRef.current) return;
+    remoteVideoRef.current.muted = false;
+    void remoteVideoRef.current
+      .play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => {});
+  };
+
+  const handleFallbackSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fallbackCaption.trim()) return;
+    const text = fallbackCaption;
+    setFallbackCaption("");
+    await publishSubtitle(text);
+  };
+
+  if (!open) return null;
+
+  const statusText =
+    callState === "active" && remoteConnected
+      ? `${ui.callConnected} · ${formatDuration(callSeconds)}`
+      : callState === "ringing"
+        ? role === "dolly"
+          ? ui.callRingingFan
+          : ui.callRingingDolly
+        : callState === "ended"
+          ? ui.callEnded
+          : cameraReady
+            ? ui.callConnecting
+            : ui.callCameraOpening;
+
+  const isLocalMain = !remoteConnected || swapPip;
+  const visibleCaptions = subtitles.slice(-3);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          id="beauty-video-call-studio"
-          role="dialog"
-          aria-modal="true"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/98 sm:p-4"
-        >
-          {/* TRUE 9:16 FULL-HEIGHT LINE/MESSENGER + TIKTOK STAGE (ZERO ZOOM / ZERO CROP) */}
-          <div className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-black sm:aspect-[9/16] sm:h-[94dvh] sm:w-auto sm:rounded-[32px] sm:border sm:border-[#ffb6d9]/26 sm:shadow-[0_32px_90px_-18px_rgba(255,46,136,0.45)]">
-            {/* NATIVE LOCAL VIDEO (Full-screen before connect or when swapped; Corner PIP during active call) */}
-            <video
-              ref={localVideoRef}
-              autoPlay
-              playsInline
-              muted
-              onClick={() => {
-                if (remoteConnected) setSwapPip((v) => !v);
-              }}
-              style={{
-                filter: cssBeautyFilter,
-                transform: mirror ? "scaleX(-1)" : undefined,
-              }}
-              className={
-                remoteConnected && !swapPip
-                  ? "absolute top-16 right-3 z-20 h-38 w-24 cursor-pointer rounded-2xl border-2 border-[#ffb6d9]/65 bg-black object-contain shadow-2xl transition-all"
-                  : `h-full w-full bg-black object-contain transition-opacity ${
-                      videoOn ? "opacity-100" : "opacity-0"
-                    }`
-              }
-            />
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#060508]">
+      {/* Portrait-First 9:16 Native Mobile Video Stage (100dvh, zero overflow) */}
+      <div className="relative h-[100dvh] w-full overflow-hidden bg-[#0c0a12] sm:h-[94dvh] sm:w-auto sm:aspect-[9/16] sm:rounded-[34px] sm:border sm:border-[#ffb6d9]/25 sm:shadow-[0_30px_90px_-15px_rgba(255,46,136,0.5)]">
+        {/* Remote Video Layer */}
+        <video
+          ref={remoteVideoRef}
+          autoPlay
+          playsInline
+          onClick={() => {
+            if (remoteConnected && swapPip) setSwapPip(false);
+          }}
+          className={
+            !remoteConnected
+              ? "hidden"
+              : swapPip
+                ? "absolute top-16 right-4 z-30 h-36 w-[84px] cursor-pointer rounded-2xl border-2 border-white/30 bg-black object-cover shadow-2xl"
+                : "absolute inset-0 z-10 h-full w-full object-cover"
+          }
+        />
 
-            {/* Soft Rose Beauty Glow Overlay (non-blocking) */}
-            {pinkTint > 0 && (!remoteConnected || swapPip) && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 mix-blend-soft-light"
-                style={{
-                  background: `rgba(255, 145, 195, ${(pinkTint * 0.0028).toFixed(3)})`,
-                }}
-              />
-            )}
+        {/* Local Camera Layer (Portrait 9:16 object-cover, natural warm glow) */}
+        <video
+          ref={localVideoRef}
+          autoPlay
+          muted
+          playsInline
+          onClick={() => {
+            if (remoteConnected && !swapPip) setSwapPip(true);
+          }}
+          style={{
+            filter: "brightness(1.05) saturate(1.06)",
+            transform: facingMode === "user" ? "scaleX(-1)" : undefined,
+          }}
+          className={
+            isLocalMain
+              ? "absolute inset-0 z-10 h-full w-full object-cover"
+              : "absolute top-16 right-4 z-30 h-36 w-[84px] cursor-pointer rounded-2xl border-2 border-white/30 bg-black object-cover shadow-2xl"
+          }
+        />
 
-            {/* REMOTE PEER REAL VIDEO (Full-screen 9:16 unzoomed when connected; tap to swap with PIP) */}
-            <video
-              ref={remoteVideoRef}
-              autoPlay
-              playsInline
-              onClick={() => {
-                if (remoteConnected) setSwapPip((v) => !v);
-              }}
-              className={
+        {/* Soft Top & Bottom Gradient Scrims for Legibility (Never blocks faces) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-28 bg-gradient-to-b from-black/75 via-black/30 to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-72 bg-gradient-to-t from-black/90 via-black/55 to-transparent"
+        />
+
+        {/* Clean Top Call Header (Peer Name + Live Status) */}
+        <div className="absolute inset-x-4 top-4 z-30 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 rounded-full border border-white/15 bg-black/50 px-3.5 py-2 backdrop-blur-md">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
                 remoteConnected
-                  ? swapPip
-                    ? "absolute top-16 right-3 z-20 h-38 w-24 cursor-pointer rounded-2xl border-2 border-[#ffb6d9]/65 bg-black object-contain shadow-2xl"
-                    : "absolute inset-0 z-0 h-full w-full bg-black object-contain"
-                  : "pointer-events-none absolute h-1 w-1 opacity-0"
-              }
+                  ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                  : "animate-pulse bg-[#ff4d94]"
+              }`}
             />
+            <div className="min-w-0">
+              <p className="truncate text-xs font-extrabold text-white sm:text-sm">
+                {peerDisplayName}
+              </p>
+              <p className="text-[10px] font-medium text-white/75">
+                {statusText}
+              </p>
+            </div>
+          </div>
 
-            {/* Loading / Camera Error Overlay */}
-            {!cameraReady && !mediaNotice && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-xs text-[#ffd6e9]">
-                กำลังเปิดกล้อง 9:16 และไมโครโฟน...
-              </div>
-            )}
+          {/* Language Translation Pair Pill */}
+          <div className="rounded-full border border-[#ffb6d9]/30 bg-black/55 px-3 py-1.5 text-[11px] font-bold text-[#ffd6e9] backdrop-blur-md">
+            {isSameLang
+              ? `${speakerLang.toUpperCase()} CC`
+              : `${speakerLang.toUpperCase()} ↔ ${targetLang.toUpperCase()}`}
+          </div>
+        </div>
 
-            {mediaNotice && (
-              <div className="absolute inset-x-4 top-18 z-30 rounded-2xl border border-amber-400/45 bg-black/85 px-4 py-2.5 text-center text-xs text-amber-200 backdrop-blur-md">
-                {mediaNotice}
-              </div>
-            )}
+        {/* Camera / Mic Permission Notice */}
+        {mediaNotice && (
+          <div className="absolute inset-x-4 top-20 z-40 rounded-2xl border border-amber-400/45 bg-black/85 px-4 py-3 text-center text-xs font-medium text-amber-200 backdrop-blur-md">
+            {mediaNotice}
+          </div>
+        )}
 
-            {/* Mobile Safari Audio Unlock Button (if browser paused unmuted remote audio) */}
-            {audioBlocked && remoteConnected && (
-              <button
-                type="button"
-                onClick={handleUnmuteRemote}
-                className="btn-dolly-primary absolute top-20 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold shadow-xl"
-              >
-                <Volume2 className="h-4 w-4" />
-                <span>แตะเพื่อเปิดเสียงอีกฝั่ง</span>
-              </button>
-            )}
+        {/* iOS / Mobile Autoplay Audio Unmute Banner */}
+        {audioBlocked && remoteConnected && (
+          <div className="absolute inset-x-4 top-20 z-40 flex justify-center">
+            <button
+              type="button"
+              onClick={handleUnmuteRemote}
+              className="inline-flex items-center gap-2 rounded-full bg-[#ff2e88] px-5 py-2.5 text-xs font-extrabold text-white shadow-xl"
+            >
+              <Volume2 className="h-4 w-4" />
+              <span>{ui.callTapUnmuteAudio}</span>
+            </button>
+          </div>
+        )}
 
-            {/* TOP HEADER BAR (Call Status, Timer & Live Mic Indicator) */}
-            <div className="absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 py-1.5 backdrop-blur-md">
+        {/* Bottom Dock: Live 2-Way Subtitles + Clean 4-Button Native Controls */}
+        <div
+          className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-3 px-4 pt-2"
+          style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+        >
+          {/* Floating Two-Way Translation Status & Captions Box */}
+          <div className="mx-auto w-full max-w-md space-y-2">
+            {/* Live Translating / Listening Status Pill */}
+            <div className="flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[11px] font-semibold text-white/90 backdrop-blur-md">
                 <span
-                  className={`h-2.5 w-2.5 rounded-full ${
-                    remoteConnected
-                      ? "bg-emerald-400"
-                      : "animate-pulse bg-[#ff4d94]"
+                  className={`h-2 w-2 rounded-full ${
+                    isTranslating
+                      ? "animate-ping bg-[#ff4d94]"
+                      : isListening
+                        ? "animate-pulse bg-emerald-400"
+                        : "bg-white/40"
                   }`}
                 />
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-white">
-                    {role === "dolly" ? `VJ Dolly ↔ ${fanName}` : "VJ Dolly Video Call"}
-                    {remoteConnected ? ` • ${formatDuration(callSeconds)}` : ""}
-                  </p>
-                  <p className="text-[10px] text-[#ffd6e9]">
-                    {connectionLabel} • {speakerLang.toUpperCase()} ↔{" "}
-                    {targetLang.toUpperCase()}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {/* Real Live Mic Activity Pill */}
-                <span
-                  title="สถานะไมโครโฟน"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold backdrop-blur-md ${
-                    hasMicTrack && micOn
-                      ? "border-emerald-400/40 bg-black/60 text-emerald-300"
-                      : "border-rose-400/40 bg-rose-950/70 text-rose-200"
-                  }`}
-                >
-                  {hasMicTrack && micOn ? (
-                    <>
-                      <Mic className="h-3 w-3" />
-                      <span
-                        className="inline-block h-1.5 rounded-full bg-emerald-400 transition-all duration-75"
-                        style={{ width: `${Math.max(6, Math.round(micLevel * 0.24))}px` }}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <MicOff className="h-3 w-3" />
-                      <span>ปิดไมค์</span>
-                    </>
-                  )}
+                <span>
+                  {isTranslating
+                    ? ui.callTranslating
+                    : isListening
+                      ? ui.callListening
+                      : ui.callLiveSubtitlesReady}
                 </span>
-
-                {heartCount > 0 && (
-                  <span className="rounded-full bg-[#ff4d94]/85 px-2.5 py-1 text-[11px] font-bold text-white">
-                    💕 {heartCount}
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void endCall()}
-                  aria-label="Close Video Call"
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white backdrop-blur-md hover:border-[#ff4d94]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             </div>
 
-            {/* RIGHT-SIDE COMPACT ACTION RAIL */}
-            <div className="absolute right-2.5 bottom-42 z-20 flex flex-col items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setHeartCount((c) => c + 1);
-                  if (dataConnRef.current?.open) {
-                    dataConnRef.current.send({ type: "heart" });
-                  }
-                }}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-[#ff4d94]/50 bg-black/55 text-[#ff4d94] backdrop-blur-md active:scale-90"
-                title="ส่งหัวใจ"
+            {/* High-Contrast Semi-Transparent Floating Subtitle Box */}
+            {(visibleCaptions.length > 0 || interimText) && (
+              <div
+                ref={captionBoxRef}
+                className="max-h-36 space-y-1.5 overflow-y-auto rounded-2xl border border-white/15 bg-black/70 px-3.5 py-2.5 backdrop-blur-md"
               >
-                <Heart className="h-5 w-5 fill-[#ff4d94]" />
-              </button>
+                {visibleCaptions.map((item) => {
+                  const isMine = item.speaker === role;
+                  const sameLine =
+                    item.sourceLang === item.targetLang ||
+                    item.translatedText.trim() === item.originalText.trim();
+                  // Show the viewer's language prominently as primary line!
+                  const primaryLine = isMine
+                    ? item.originalText
+                    : item.translatedText;
+                  const secondaryLine = isMine
+                    ? item.translatedText
+                    : item.originalText;
+                  const speakerTag =
+                    item.speaker === "dolly" ? "VJ Dolly" : fanName;
 
-              <button
-                type="button"
-                onClick={() => setShowSliders((v) => !v)}
-                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
-                  showSliders
-                    ? "border-[#ff4d94] bg-[#ff4d94]/45 text-white"
-                    : "border-white/20 bg-black/55 text-[#ffd6e9]"
-                }`}
-                title="ปรับหน้าเนียน Beauty"
-              >
-                <SlidersHorizontal className="h-4.5 w-4.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setVoiceCcEnabled((v) => !v)}
-                className={`flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md ${
-                  voiceCcEnabled
-                    ? "border-emerald-400 bg-emerald-500/40 text-white"
-                    : "border-white/20 bg-black/55 text-white/80"
-                }`}
-                title="เปิด/ปิด พูดแปลซับอัตโนมัติ (Voice CC)"
-              >
-                <Captions className="h-4.5 w-4.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSwitchCamera()}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md"
-                title="สลับกล้องหน้า/หลัง"
-              >
-                <SwitchCamera className="h-4.5 w-4.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMirror((v) => !v)}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md"
-                title="กลับด้านกระจก"
-              >
-                <FlipHorizontal2 className="h-4.5 w-4.5" />
-              </button>
-            </div>
-
-            {/* BOTTOM GRADIENT + EXPANDED TRANSLATED CHAT OVERLAY + LINE/MESSENGER CALL BAR */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[50%] bg-gradient-to-t from-black/92 via-black/50 to-transparent" />
-
-            <div className="absolute inset-x-3 bottom-3 z-20 flex flex-col gap-2 pb-[env(safe-area-inset-bottom)]">
-              {/* Collapsible Beauty Sliders */}
-              {showSliders && (
-                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#ffb6d9]/25 bg-black/80 p-3 text-[11px] backdrop-blur-xl">
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[#ffd6e9]">
-                      <span>หน้าเนียน</span>
-                      <span>{skinSmooth}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={skinSmooth}
-                      onChange={(e) => setSkinSmooth(Number(e.target.value))}
-                      className="accent-[#ff4d94]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[#ffd6e9]">
-                      <span>ผิวใส</span>
-                      <span>{glowBright}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={glowBright}
-                      onChange={(e) => setGlowBright(Number(e.target.value))}
-                      className="accent-[#ff4d94]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[#ffd6e9]">
-                      <span>โทนชมพู</span>
-                      <span>{pinkTint}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={pinkTint}
-                      onChange={(e) => setPinkTint(Number(e.target.value))}
-                      className="accent-[#ff4d94]"
-                    />
-                  </label>
-                </div>
-              )}
-
-              {/* INSTANT BI-DIRECTIONAL TRANSLATED SUBTITLES / IN-CALL CHAT FEED */}
-              {subtitlesVisible && (
-                <div
-                  ref={chatFeedRef}
-                  className="mr-12 flex max-h-[25dvh] flex-col gap-1.5 overflow-y-auto pr-1"
-                >
-                  {subtitles.length === 0 && !interimText && (
-                    <div className="inline-flex w-fit items-center gap-1.5 rounded-2xl bg-black/50 px-3 py-1.5 text-[11px] text-[#ffd6e9] backdrop-blur-md">
-                      <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#ff4d94]" />
-                      <span>
-                        พิมพ์คุยแปลสด ({speakerLang.toUpperCase()} →{" "}
-                        {targetLang.toUpperCase()}) ขึ้นหน้าจออีกฝั่งทันที!
-                      </span>
-                    </div>
-                  )}
-
-                  {subtitles.map((sub) => {
-                    const isMine = sub.speaker === role;
-                    // Viewer ALWAYS sees the other person's message in the VIEWER'S language first!
-                    const primaryLine = isMine
-                      ? sub.originalText
-                      : sub.translatedText || sub.originalText;
-                    const secondaryLine = isMine
-                      ? sub.translatedText !== sub.originalText
-                        ? `→ ${sub.targetLang.toUpperCase()}: ${sub.translatedText}`
-                        : null
-                      : sub.originalText !== sub.translatedText
-                        ? `${sub.sourceLang.toUpperCase()}: ${sub.originalText}`
-                        : null;
-
-                    return (
-                      <div
-                        key={sub.id}
-                        className={`w-fit max-w-[95%] rounded-2xl border px-3.5 py-2 backdrop-blur-md ${
-                          sub.speaker === "dolly"
-                            ? "border-[#ff4d94]/45 bg-[#ff4d94]/28"
-                            : "border-white/15 bg-black/60"
-                        }`}
-                      >
-                        <p className="text-xs leading-snug text-white sm:text-sm">
-                          <span className="mr-1.5 font-bold text-[#ffb6d9]">
-                            {sub.speaker === "dolly" ? "VJ Dolly 💕" : fanName}
-                          </span>
-                          <span className="font-semibold">{primaryLine}</span>
+                  return (
+                    <div key={item.id} className="leading-snug" dir="auto">
+                      <p className="text-sm font-bold text-white drop-shadow">
+                        <span
+                          className={`mr-1.5 text-[11px] font-extrabold uppercase ${
+                            item.speaker === "dolly"
+                              ? "text-[#ff7bb6]"
+                              : "text-emerald-300"
+                          }`}
+                        >
+                          {speakerTag}:
+                        </span>
+                        {primaryLine}
+                      </p>
+                      {!sameLine && (
+                        <p className="text-[11px] text-white/75" dir="auto">
+                          {secondaryLine}
                         </p>
-                        {secondaryLine && (
-                          <p className="mt-0.5 text-[10px] text-white/75">
-                            {secondaryLine}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  {interimText && (
-                    <div className="w-fit rounded-2xl bg-[#ff4d94]/40 px-3 py-1.5 text-xs text-white backdrop-blur-md">
-                      🎙️ {interimText}...
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
+                  );
+                })}
 
-              {/* Quick Live Translated Chat Input */}
+                {interimText && (
+                  <p
+                    className="text-xs italic text-[#ffd6e9]/90"
+                    dir="auto"
+                  >
+                    {interimText}…
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Minimal fallback caption input ONLY if browser lacks Web Speech API */}
+            {!speechSupported && (
               <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!quickSay.trim() || sendingSub) return;
-                  const txt = quickSay;
-                  setQuickSay("");
-                  void publishSubtitle(txt);
-                }}
-                className="flex items-center gap-1.5 rounded-full border border-white/22 bg-black/65 px-3 py-1.5 backdrop-blur-xl"
+                onSubmit={handleFallbackSend}
+                className="flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1.5 backdrop-blur-md"
               >
-                <button
-                  type="button"
-                  onClick={() => setSubtitlesVisible((v) => !v)}
-                  className="text-[11px] font-bold text-[#ffb6d9] hover:text-white"
-                  title="ซ่อน/แสดงข้อความแปล"
-                >
-                  {subtitlesVisible ? "CC" : "CC✕"}
-                </button>
                 <input
                   type="text"
-                  value={quickSay}
-                  onChange={(e) => setQuickSay(e.target.value)}
-                  placeholder={
-                    role === "dolly"
-                      ? `พิมพ์ไทย แปลส่งขึ้นจอแฟน (${fanLang.toUpperCase()}) ทันที...`
-                      : "Type message (translates live to Thai for Dolly)..."
-                  }
-                  className="w-full bg-transparent px-1.5 text-xs text-white placeholder-white/60 focus:outline-none"
+                  value={fallbackCaption}
+                  onChange={(e) => setFallbackCaption(e.target.value)}
+                  placeholder={ui.callTypeCaptionPlaceholder}
+                  className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-white/55 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  disabled={sendingSub || !quickSay.trim()}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ff4d94] text-white disabled:opacity-45"
-                  aria-label="Send translated message"
+                  aria-label="Send caption"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ff4d94] text-white"
                 >
-                  <Send className="h-3 w-3" />
+                  <Send className="h-3.5 w-3.5" />
                 </button>
               </form>
-
-              {/* LINE / MESSENGER-STYLE BOTTOM CALL CONTROLS BAR */}
-              <div className="flex items-center justify-center gap-3 pt-0.5">
-                <button
-                  type="button"
-                  onClick={toggleMic}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all ${
-                    micOn
-                      ? "border-white/25 bg-white/15 text-white hover:bg-white/25"
-                      : "border-rose-500 bg-rose-600 text-white"
-                  }`}
-                  title={micOn ? "ปิดไมค์" : "เปิดไมค์"}
-                >
-                  {micOn ? (
-                    <Mic className="h-5 w-5" />
-                  ) : (
-                    <MicOff className="h-5 w-5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={toggleVideo}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition-all ${
-                    videoOn
-                      ? "border-white/25 bg-white/15 text-white hover:bg-white/25"
-                      : "border-rose-500 bg-rose-600 text-white"
-                  }`}
-                  title={videoOn ? "ปิดกล้อง" : "เปิดกล้อง"}
-                >
-                  {videoOn ? (
-                    <Video className="h-5 w-5" />
-                  ) : (
-                    <VideoOff className="h-5 w-5" />
-                  )}
-                </button>
-
-                {callState === "preview" || callState === "ended" ? (
-                  <button
-                    id="start-video-call-btn"
-                    type="button"
-                    disabled={!cameraReady && !mediaNotice}
-                    onClick={() => void startOrAcceptVideoCall()}
-                    className="btn-dolly-primary inline-flex h-12 items-center justify-center gap-2 rounded-full px-7 text-sm font-extrabold shadow-[0_12px_32px_-6px_rgba(255,46,136,0.9)] disabled:opacity-50"
-                  >
-                    <PhoneCall className="h-4.5 w-4.5" />
-                    <span>
-                      {role === "dolly"
-                        ? "โทร / รับสายวิดีโอคอล"
-                        : "โทร / รับสาย Dolly"}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    id="end-video-call-btn"
-                    type="button"
-                    onClick={() => void endCall()}
-                    className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-rose-600 px-7 text-sm font-extrabold text-white shadow-[0_10px_28px_-6px_rgba(225,29,72,0.85)] hover:bg-rose-500"
-                  >
-                    <PhoneOff className="h-4.5 w-4.5" />
-                    <span>วางสาย</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void handleSwitchCamera()}
-                  className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white hover:bg-white/25"
-                  title="สลับกล้อง"
-                >
-                  <Camera className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
+            )}
           </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+
+          {/* ONLY 4 Clean, Touch-Friendly Native Call Controls (56px × 56px) */}
+          <div className="mx-auto flex w-full max-w-xs items-center justify-around py-1">
+            {/* 1. Mute / Unmute Mic */}
+            <button
+              type="button"
+              onClick={toggleMic}
+              aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
+              className={`flex h-14 w-14 items-center justify-center rounded-full border transition-transform active:scale-95 ${
+                micOn
+                  ? "border-white/20 bg-white/15 text-white backdrop-blur-md hover:bg-white/25"
+                  : "border-rose-400/60 bg-rose-500/90 text-white"
+              }`}
+            >
+              {micOn ? (
+                <Mic className="h-6 w-6" />
+              ) : (
+                <MicOff className="h-6 w-6" />
+              )}
+            </button>
+
+            {/* 2. Switch Camera (Front / Back) */}
+            <button
+              type="button"
+              onClick={handleSwitchCamera}
+              aria-label="Switch camera"
+              className="flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-white/15 text-white backdrop-blur-md transition-transform hover:bg-white/25 active:scale-95"
+            >
+              <SwitchCamera className="h-6 w-6" />
+            </button>
+
+            {/* 3. Toggle Camera On / Off */}
+            <button
+              type="button"
+              onClick={toggleVideo}
+              aria-label={videoOn ? "Turn camera off" : "Turn camera on"}
+              className={`flex h-14 w-14 items-center justify-center rounded-full border transition-transform active:scale-95 ${
+                videoOn
+                  ? "border-white/20 bg-white/15 text-white backdrop-blur-md hover:bg-white/25"
+                  : "border-rose-400/60 bg-rose-500/90 text-white"
+              }`}
+            >
+              {videoOn ? (
+                <Video className="h-6 w-6" />
+              ) : (
+                <VideoOff className="h-6 w-6" />
+              )}
+            </button>
+
+            {/* 4. End Call (Red Button) */}
+            <button
+              type="button"
+              onClick={handleEndCall}
+              aria-label="End video call"
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow-[0_10px_28px_-4px_rgba(225,29,72,0.85)] transition-transform hover:bg-rose-500 active:scale-95"
+            >
+              <PhoneOff className="h-6 w-6" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

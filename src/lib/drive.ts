@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { PROFILE_CONFIG } from "@/config/profile";
+import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
 import type { Dictionary } from "@/i18n/types";
 
 export interface GalleryMoment {
@@ -8,6 +8,7 @@ export interface GalleryMoment {
   alt: string;
   mediaType: "image" | "video";
   mimeType?: string;
+  videoSrc?: string;
   embedUrl?: string;
   caption?: string;
   captionKey?: keyof Dictionary["gallery"]["captions"];
@@ -18,6 +19,27 @@ export interface GalleryMoment {
   capturedAt: string;
   source: "google-drive" | "local-fallback";
 }
+
+const LOCAL_VERIFIED_VIDEOS: Record<
+  string,
+  { videoSrc: string; poster: string; caption: string }
+> = {
+  "14a2SY0lQ9ENdDH_wWQR_GRgUB_HnudiY": {
+    videoSrc: withBasePath("/videos/dolly-welcome.mp4"),
+    poster: PROFILE_CONFIG.heroAssets.primaryPortrait,
+    caption: "VJ Dolly Official Welcome Reel 💕",
+  },
+  "165J4YnANe7uZu25Yn9PvI4b9OlyQ3BLr": {
+    videoSrc: withBasePath("/videos/dolly-reel-1.mp4"),
+    poster: PROFILE_CONFIG.heroAssets.stagePortrait,
+    caption: "VJ Dolly Stage Dance Reel • @TOP-1919 ✨",
+  },
+  "1HobO8-OdAbeKqxCQ05KZO9IoWQ47Wy13": {
+    videoSrc: withBasePath("/videos/dolly-reel-2.mp4"),
+    poster: PROFILE_CONFIG.heroAssets.editorialPortrait,
+    caption: "VJ Dolly Live Performance Clip 🎬",
+  },
+};
 
 export interface DriveMomentsPayload {
   source: "google-drive" | "local-fallback";
@@ -156,13 +178,27 @@ function buildFallbackPayload(folderId: string): DriveMomentsPayload {
     source: "local-fallback",
   }));
 
-  // Include Dolly's 2 official verified Drive dance videos right in the fallback showcase too!
+  // Include Dolly's 3 official verified compact MP4 dance & welcome videos (100% reliable HTML5 playback!)
   const videos: GalleryMoment[] = [
     {
-      id: "11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt",
+      id: "14a2SY0lQ9ENdDH_wWQR_GRgUB_HnudiY",
+      src: PROFILE_CONFIG.heroAssets.primaryPortrait,
+      videoSrc: withBasePath("/videos/dolly-welcome.mp4"),
+      alt: "VJ Dolly Official Welcome Reel (@naomimouymumu)",
+      mediaType: "video",
+      mimeType: "video/mp4",
+      caption: "VJ Dolly Official Welcome Reel 💕",
+      width: 1080,
+      height: 1920,
+      focalPoint: "50% 22%",
+      tag: "Video Reel",
+      capturedAt: "2026-12-14",
+      source: "local-fallback",
+    },
+    {
+      id: "165J4YnANe7uZu25Yn9PvI4b9OlyQ3BLr",
       src: PROFILE_CONFIG.heroAssets.stagePortrait,
-      embedUrl:
-        "https://drive.google.com/file/d/11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt/preview",
+      videoSrc: withBasePath("/videos/dolly-reel-1.mp4"),
       alt: "VJ Dolly Official Dance Reel #1 (@TOP-1919)",
       mediaType: "video",
       mimeType: "video/mp4",
@@ -171,24 +207,23 @@ function buildFallbackPayload(folderId: string): DriveMomentsPayload {
       height: 1920,
       focalPoint: "50% 58%",
       tag: "Video Reel",
-      capturedAt: "2026-12-08",
-      source: "google-drive",
+      capturedAt: "2026-12-12",
+      source: "local-fallback",
     },
     {
-      id: "1NRIbM5MGqPQwXAX56oFbonbw_nFso68v",
+      id: "1HobO8-OdAbeKqxCQ05KZO9IoWQ47Wy13",
       src: PROFILE_CONFIG.heroAssets.editorialPortrait,
-      embedUrl:
-        "https://drive.google.com/file/d/1NRIbM5MGqPQwXAX56oFbonbw_nFso68v/preview",
+      videoSrc: withBasePath("/videos/dolly-reel-2.mp4"),
       alt: "VJ Dolly Official Dance Reel #2 (@naomimouymumu)",
       mediaType: "video",
       mimeType: "video/mp4",
-      caption: "VJ Dolly Live Performance Clip 💕",
+      caption: "VJ Dolly Live Performance Clip 🎬",
       width: 1080,
       height: 1920,
       focalPoint: "50% 52%",
       tag: "Video Reel",
       capturedAt: "2026-12-11",
-      source: "google-drive",
+      source: "local-fallback",
     },
   ];
 
@@ -256,17 +291,22 @@ async function fetchPublicEmbeddedDriveMedia(
       if (!id || seen.has(id) || (!isImg && !isVid)) continue;
       seen.add(id);
 
-      const caption = cleanFileCaption(rawName, isVid);
+      const localVid = isVid ? LOCAL_VERIFIED_VIDEOS[id] : undefined;
+      const caption = localVid?.caption ?? cleanFileCaption(rawName, isVid);
       results.push({
         id,
-        src: isVid
-          ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w900`
-          : useDirectCdnUrl
-            ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
-            : `/api/drive-image/${encodeURIComponent(id)}`,
-        embedUrl: isVid
-          ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`
-          : undefined,
+        src: localVid
+          ? localVid.poster
+          : isVid
+            ? `/api/drive-image/${encodeURIComponent(id)}?thumb=1`
+            : useDirectCdnUrl
+              ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
+              : `/api/drive-image/${encodeURIComponent(id)}`,
+        videoSrc: localVid?.videoSrc,
+        embedUrl:
+          isVid && !localVid
+            ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`
+            : undefined,
         mediaType: isVid ? "video" : "image",
         mimeType: isVid ? "video/mp4" : "image/jpeg",
         alt: `VJ Dolly — ${caption}`,
@@ -356,18 +396,23 @@ export async function fetchDriveMoments(options?: {
         if (files.length > 0) {
           const items: GalleryMoment[] = files.map((file, idx) => {
             const isVid = file.mimeType.startsWith("video/");
-            const caption = cleanFileCaption(file.name, isVid);
+            const localVid = isVid ? LOCAL_VERIFIED_VIDEOS[file.id] : undefined;
+            const caption =
+              localVid?.caption ?? cleanFileCaption(file.name, isVid);
             return {
               id: file.id,
-              src: isVid
-                ? file.thumbnailLink?.replace(/=s\d+$/, "=w900") ||
-                  `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w900`
-                : isStaticExport
-                  ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`
-                  : `/api/drive-image/${encodeURIComponent(file.id)}`,
-              embedUrl: isVid
-                ? `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`
-                : undefined,
+              src: localVid
+                ? localVid.poster
+                : isVid
+                  ? `/api/drive-image/${encodeURIComponent(file.id)}?thumb=1`
+                  : isStaticExport
+                    ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`
+                    : `/api/drive-image/${encodeURIComponent(file.id)}`,
+              videoSrc: localVid?.videoSrc,
+              embedUrl:
+                isVid && !localVid
+                  ? `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/preview`
+                  : undefined,
               mediaType: isVid ? "video" : "image",
               mimeType: file.mimeType,
               alt: `VJ Dolly — ${caption}`,

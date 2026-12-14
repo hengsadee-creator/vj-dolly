@@ -69,20 +69,20 @@ export async function POST(req: NextRequest) {
       await sendTelegramMessage({
         chatId,
         htmlText:
-          `<b>💕 ยินดีต้อนรับสู่ Family VJ Dolly นะคะ ${firstName}!</b>\n\n` +
-          `✅ <b>เปิดรับแจ้งเตือนเรียบร้อยแล้ว!</b>\n` +
-          `• แจ้งเตือนทันทีเมื่อ <b>VJ Dolly (@naomimouymumu)</b> หรือห้อง <b>@TOP-1919</b> ขึ้นไลฟ์สด\n` +
-          `• รับประกาศพิเศษจากดอลลี่โดยตรง\n` +
+          `<b>💕 Welcome to Family VJ Dolly, ${firstName}!</b>\n\n` +
+          `✅ <b>LIVE Alerts Activated!</b>\n` +
+          `• Instant alerts when <b>VJ Dolly (@naomimouymumu)</b> or <b>@TOP-1919</b> goes LIVE on TikTok\n` +
+          `• Official announcements directly from Dolly\n` +
           (linkedFanId
-            ? `• 🔗 เชื่อมต่อบัญชีแชทของคุณแล้ว (ดอลลี่ตอบแชทหรือวิดีโอคอลจะแจ้งเตือนเข้า Telegram นี้ทันที!)\n`
+            ? `• 🔗 Linked to your Video Call profile — you'll get notified if Dolly calls you back!\n`
             : "") +
-          `\n⏰ <b>เวลาไลฟ์ประจำ:</b> ทุกวัน 04:00 - 08:00 น. (เวลาไทย)`,
+          `\n⏰ <b>Daily LIVE:</b> 04:00 - 08:00 AM (Thailand ICT / UTC+7)`,
         buttons: [
-          [{ text: "🔴 เข้าห้องไลฟ์ VJ Dolly", url: dollyLiveUrl }],
-          [{ text: "✨ ห้อง @TOP-1919 / top 191", url: roomLiveUrl }],
+          [{ text: "🔴 Watch VJ Dolly LIVE", url: dollyLiveUrl }],
+          [{ text: "✨ Room @TOP-1919 / top 191", url: roomLiveUrl }],
           [
-            { text: "💬 แชท & วิดีโอคอลกับดอลลี่", url: `${siteUrl}/chat` },
-            { text: "🌐 เปิดเว็บ VJ Dolly", url: siteUrl },
+            { text: "📹 1-on-1 Video Call with Dolly", url: `${siteUrl}/call` },
+            { text: "🌐 Official Portal", url: siteUrl },
           ],
         ],
       });
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // 2. /admin <PIN> — Binds VJ Dolly's personal Telegram to receive incoming fan chats & video call alerts!
+    // 2. /admin <PIN> — Binds VJ Dolly's personal Telegram to receive incoming video call alerts!
     if (text.startsWith("/admin")) {
       const pinAttempt = text.replace(/^\/admin\s*/i, "").trim();
       if (pinAttempt && (await verifyAdminPin(pinAttempt))) {
@@ -100,8 +100,8 @@ export async function POST(req: NextRequest) {
           chatId,
           htmlText:
             `<b>👑 เชื่อมต่อ Telegram แอดมิน VJ Dolly สำเร็จแล้ว!</b>\n\n` +
-            `ต่อไปนี้เมื่อมีแฟนคลับส่งข้อความมาในหน้าแชท หรือกดโทรวิดีโอคอลหาดอลลี่ บอทจะแจ้งเตือนเด้งเข้า Telegram นี้ทันทีพร้อมแปลภาษาไทยให้เลยค่ะ 💕`,
-          buttons: [[{ text: "📲 เปิดหน้า Admin ดอลลี่", url: `${siteUrl}/admin` }]],
+            `ต่อไปนี้เมื่อมีแฟนคลับกดโทรวิดีโอคอลหาดอลลี่ บอทจะแจ้งเตือนเด้งเข้า Telegram นี้ทันที ให้กดเปิดหน้า Admin รับสายพร้อมแปลภาษา 2 ทางได้เลยค่ะ 💕`,
+          buttons: [[{ text: "📲 เปิดหน้า Admin รับสาย", url: `${siteUrl}/admin` }]],
         });
       } else {
         await sendTelegramMessage({
@@ -118,30 +118,30 @@ export async function POST(req: NextRequest) {
       await upsertTelegramSubscriber({ chatId, username, firstName });
       const live = await getLiveStatus();
       const statusText = live.dolly.isLive
-        ? `🔴 <b>VJ Dolly กำลังไลฟ์สดอยู่ตอนนี้เลย!</b> รีบกดเข้าไปดูกันนะ 💕`
+        ? `🔴 <b>VJ Dolly is LIVE NOW!</b> Tap below to join the stream 💕`
         : live.room.isLive
-          ? `✨ <b>ห้อง @TOP-1919 กำลังไลฟ์สดอยู่ตอนนี้!</b> กดเข้าห้องด้านล่างได้เลย`
-          : `🌙 ตอนนี้ดอลลี่กำลังพักผ่อนค่ะ\n⏰ เจอกันไลฟ์ประจำทุกวัน <b>04:00 - 08:00 น. (เวลาไทย)</b>`;
+          ? `✨ <b>Room @TOP-1919 is LIVE NOW!</b> Tap below to watch.`
+          : `🌙 Dolly is resting right now.\n⏰ Daily LIVE: <b>04:00 - 08:00 AM (Thailand ICT)</b>`;
 
       await sendTelegramMessage({
         chatId,
         htmlText: statusText,
         buttons: [
-          [{ text: "🔴 เปิดห้องไลฟ์ VJ Dolly", url: dollyLiveUrl }],
-          [{ text: "✨ เปิดห้อง TOP-1919", url: roomLiveUrl }],
+          [{ text: "🔴 Open VJ Dolly LIVE", url: dollyLiveUrl }],
+          [{ text: "✨ Open Room TOP-1919", url: roomLiveUrl }],
         ],
       });
       return NextResponse.json({ ok: true });
     }
 
-    // 4. /chat — Direct private chat & video call shortcut
-    if (text.startsWith("/chat")) {
+    // 4. /call (or legacy /chat) — Direct 1-on-1 Live Video Call shortcut
+    if (text.startsWith("/call") || text.startsWith("/chat")) {
       await sendTelegramMessage({
         chatId,
         htmlText:
-          `<b>💬 แชทส่วนตัว & วิดีโอคอลกับ VJ Dolly</b>\n\n` +
-          `แชทส่วนตัว 1-ต่อ-1 พร้อมระบบแปลภาษา 12 ภาษาอัตโนมัติ และกล้อง Beauty 9:16 กดเข้าห้องแชทด้านล่างได้เลยค่ะ 💕`,
-        buttons: [[{ text: "💬 เปิดแชทส่วนตัวกับดอลลี่", url: `${siteUrl}/chat` }]],
+          `<b>📹 1-on-1 Live Video Call with VJ Dolly</b>\n\n` +
+          `Connect directly in portrait 9:16 video with automatic two-way live subtitle translation across 13 languages 💕`,
+        buttons: [[{ text: "📹 Start Video Call with Dolly", url: `${siteUrl}/call` }]],
       });
       return NextResponse.json({ ok: true });
     }
@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
       await sendTelegramMessage({
         chatId,
         htmlText:
-          `🔕 ปิดรับแจ้งเตือนจาก Family VJ Dolly เรียบร้อยแล้วค่ะ หากอยากกลับมาเปิดใหม่พิมพ์ /start ได้ตลอดเวลานะคะ 💕`,
+          `🔕 Alerts paused. Send /start anytime to turn VJ Dolly LIVE alerts back on 💕`,
       });
       return NextResponse.json({ ok: true });
     }
@@ -162,10 +162,10 @@ export async function POST(req: NextRequest) {
     await sendTelegramMessage({
       chatId,
       htmlText:
-        `💕 ขอบคุณที่ทักมานะคะ! หากต้องการคุยส่วนตัวหรือวิดีโอคอลกับ <b>VJ Dolly</b> กดเข้าหน้าแชทด้านล่างได้เลย (ระบบแปลภาษาอัตโนมัติ) 👇`,
+        `💕 Thanks for messaging! Tap below to start a <b>1-on-1 Live Video Call</b> with VJ Dolly (automatic 2-way live translation) or join her TikTok LIVE 👇`,
       buttons: [
-        [{ text: "💬 แชท & วิดีโอคอลกับดอลลี่", url: `${siteUrl}/chat` }],
-        [{ text: "🔴 ดูไลฟ์ TikTok VJ Dolly", url: dollyLiveUrl }],
+        [{ text: "📹 1-on-1 Video Call with Dolly", url: `${siteUrl}/call` }],
+        [{ text: "🔴 Watch VJ Dolly LIVE", url: dollyLiveUrl }],
       ],
     });
 

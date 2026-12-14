@@ -6,21 +6,21 @@ import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 export function Footer() {
-  const { dict } = useLanguage();
+  const { lang, dict } = useLanguage();
   const coinLink = PROFILE_CONFIG.personalLinks.find(
     (l) => l.labelKey === "fanSupport"
   );
 
   const internalLinks = [
     { href: "/", label: dict.nav.home },
-    { href: "/chat", label: "Direct Chat" },
+    { href: "/call", label: lang === "th" ? "วิดีโอคอล" : "Video Call" },
     { href: "/moments", label: dict.nav.moments },
     { href: "/schedule", label: dict.nav.schedule },
     { href: "/links", label: dict.nav.links },
     { href: "/promo", label: "Promo Kit" },
     { href: "/about", label: dict.nav.about },
-    { href: "/profile", label: "Profile" },
-    { href: "/admin", label: "Dolly Admin" },
+    { href: "/profile", label: lang === "th" ? "โปรไฟล์" : "Profile" },
+    { href: "/admin", label: "VJ Admin" },
   ];
 
   return (

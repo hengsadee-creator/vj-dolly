@@ -153,15 +153,28 @@ export function LightboxModal({
               </button>
             )}
 
-            {activeItem.mediaType === "video" && activeItem.embedUrl ? (
+            {activeItem.mediaType === "video" &&
+            (activeItem.videoSrc || activeItem.embedUrl) ? (
               <div className="relative aspect-[9/16] h-[72vh] max-w-[92vw] overflow-hidden rounded-[28px] border border-[#ff4d94]/40 bg-black shadow-[0_30px_90px_-20px_rgba(255,46,136,0.45)] sm:h-[78vh]">
-                <iframe
-                  src={activeItem.embedUrl}
-                  title={activeItem.alt}
-                  allow="autoplay; fullscreen"
-                  allowFullScreen
-                  className="h-full w-full border-0"
-                />
+                {activeItem.videoSrc ? (
+                  <video
+                    key={activeItem.id}
+                    src={activeItem.videoSrc}
+                    poster={activeItem.src}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <iframe
+                    src={activeItem.embedUrl}
+                    title={activeItem.alt}
+                    allow="autoplay; fullscreen"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
+                )}
               </div>
             ) : (
               <motion.div

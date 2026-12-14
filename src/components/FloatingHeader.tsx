@@ -10,14 +10,15 @@ import {
   Check,
   ChevronDown,
   Globe,
-  MessageCircleHeart,
   Settings2,
   UserRound,
+  Video,
 } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useAuth } from "@/context/AuthContext";
 import { LANGUAGE_OPTIONS } from "@/i18n/dictionaries";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 
 interface FloatingHeaderProps {
   isLive?: boolean;
@@ -30,6 +31,7 @@ export function FloatingHeader({
 }: FloatingHeaderProps) {
   const pathname = usePathname();
   const { lang, dict, currentOption, setLanguage } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -52,10 +54,9 @@ export function FloatingHeader({
   }, []);
 
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
-  const isThai = lang === "th";
   const navItems = [
     { href: "/", label: dict.nav.home },
-    { href: "/chat", label: isThai ? "แชทกับดอลลี่" : "Chat", isChat: true },
+    { href: "/call", label: ui.navVideoCall, isCall: true },
     { href: "/moments", label: dict.nav.moments },
     { href: "/links", label: dict.nav.links, hasLiveDot: true },
   ];
@@ -85,7 +86,7 @@ export function FloatingHeader({
           </span>
         </Link>
 
-        {/* Center: Multi-Page SEO Navigation Links (Desktop/Tablet) */}
+        {/* Center: Clean 4-Pillar Navigation Links (Desktop/Tablet) */}
         <div className="hidden items-center gap-0.5 lg:flex">
           {navItems.map((item) => {
             const isActive =
@@ -97,15 +98,13 @@ export function FloatingHeader({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   isActive
                     ? "bg-[#ff4d94]/24 font-semibold text-[#fff5f9]"
                     : "text-[#d4c2cc] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
                 }`}
               >
-                {item.isChat && (
-                  <MessageCircleHeart className="h-3.5 w-3.5 text-[#ff4d94]" />
-                )}
+                {item.isCall && <Video className="h-3.5 w-3.5 text-[#ff4d94]" />}
                 {item.hasLiveDot && (
                   <BellRing className="h-3 w-3 text-[#ff4d94]" />
                 )}
@@ -118,7 +117,7 @@ export function FloatingHeader({
           })}
         </div>
 
-        {/* Right: User Profile Pill + Settings Gear + 12-Language Switcher */}
+        {/* Right: Guest Profile Pill + App/Alerts Settings + 13-Language Switcher */}
         <div className="flex items-center gap-1.5">
           <Link
             id="header-profile-link"
@@ -138,14 +137,16 @@ export function FloatingHeader({
               )}
             </span>
             <span className="max-w-[70px] truncate">
-              {user?.name?.split(" ")[0] || (isThai ? "โปรไฟล์" : "Profile")}
+              {user?.name && user.name !== "Dolly's Fan"
+                ? user.name.split(" ")[0]
+                : ui.navProfile}
             </span>
           </Link>
 
           <button
             id="header-settings-btn"
             type="button"
-            onClick={() => onOpenSettings(2)}
+            onClick={() => onOpenSettings(3)}
             aria-label={dict.nav.settings}
             title={dict.nav.settings}
             className="flex h-8 w-8 items-center justify-center rounded-full border border-[#ffb6d9]/20 bg-[#15111e] text-[#ffd6e9] transition-colors hover:border-[#ff4d94] hover:text-white"

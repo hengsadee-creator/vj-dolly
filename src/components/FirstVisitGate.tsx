@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Download,
   Globe,
-  Mail,
   Settings2,
   Sparkles,
   X,
@@ -22,6 +21,7 @@ import { useAuth } from "@/context/AuthContext";
 import { DICTIONARIES, LANGUAGE_OPTIONS } from "@/i18n/dictionaries";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { ONBOARDING_COPY } from "@/i18n/onboardingDictionaries";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { SupportedLang } from "@/i18n/types";
 import {
   DEFAULT_ALERT_PREFS,
@@ -32,7 +32,6 @@ import {
   type BeforeInstallPromptEvent,
   type DevicePlatform,
 } from "@/lib/pwa";
-import { SocialAuthPanel } from "./SocialAuthPanel";
 
 interface FirstVisitGateProps {
   externalOpen?: boolean;
@@ -70,7 +69,7 @@ export function FirstVisitGate({
     markOnboardingComplete,
   } = useAuth();
 
-  const [step, setStep] = useState<1 | 2 | 3>(initialStep);
+  const [step, setStep] = useState<1 | 3>(initialStep === 1 ? 1 : 3);
   const [pickedLang, setPickedLang] = useState<SupportedLang | null>(null);
   const [pushState, setPushState] = useState<
     "idle" | "loading" | "subscribed" | "local_only" | "denied"
@@ -86,6 +85,7 @@ export function FirstVisitGate({
   const selectedLang = pickedLang ?? (externalOpen ? lang : recommendedLang);
   const previewDict = DICTIONARIES[selectedLang];
   const previewOnboarding = ONBOARDING_COPY[selectedLang];
+  const previewUi = getPortalUiCopy(selectedLang);
   const selectedMeta =
     LANGUAGE_OPTIONS.find((l) => l.code === selectedLang) ??
     LANGUAGE_OPTIONS[0];
@@ -137,7 +137,6 @@ export function FirstVisitGate({
 
   const steps = [
     { num: 1 as const, label: previewOnboarding.step1Label, icon: Globe },
-    { num: 2 as const, label: previewOnboarding.step2Label, icon: Mail },
     { num: 3 as const, label: previewOnboarding.step3Label, icon: BellRing },
   ];
 
@@ -214,9 +213,9 @@ export function FirstVisitGate({
                   : previewDict.gate.eyebrow}
               </p>
 
-              {/* 3-Tab Switcher shown cleanly when opened as Settings (hidden on first visit for zero friction) */}
+              {/* 2-Tab Switcher shown cleanly when opened as Settings (hidden on first visit for zero friction) */}
               {externalOpen && (
-                <div className="mt-3.5 grid w-full grid-cols-3 gap-1.5 rounded-2xl border border-[#ffb6d9]/14 bg-[#120f18]/80 p-1">
+                <div className="mt-3.5 grid w-full grid-cols-2 gap-1.5 rounded-2xl border border-[#ffb6d9]/14 bg-[#120f18]/80 p-1">
                   {steps.map((s) => {
                     const Icon = s.icon;
                     const active = step === s.num;
@@ -240,7 +239,7 @@ export function FirstVisitGate({
               )}
             </div>
 
-            {/* STEP 1: 12-LANGUAGE SELECTOR */}
+            {/* STEP 1: 13-LANGUAGE SELECTOR */}
             {step === 1 && (
               <div className="mt-5">
                 <div className="text-center">
@@ -311,7 +310,7 @@ export function FirstVisitGate({
                       type="button"
                       onClick={() => {
                         setLanguage(selectedLang);
-                        setStep(2);
+                        setStep(3);
                       }}
                       className="btn-dolly-primary inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"
                     >
@@ -329,49 +328,6 @@ export function FirstVisitGate({
                       <ArrowRight className="h-4 w-4" />
                     </button>
                   )}
-                </div>
-              </div>
-            )}
-
-            {/* STEP 2: GOOGLE / WHATSAPP / WECHAT OR GUEST */}
-            {step === 2 && (
-              <div className="mt-5">
-                <div className="text-center">
-                  <h2
-                    id="language-gate-title"
-                    className="font-[family-name:var(--font-display)] text-xl font-bold text-[#fff5f9] sm:text-2xl"
-                  >
-                    {previewOnboarding.authHeading}
-                  </h2>
-                  <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#b6a3ae]">
-                    {previewOnboarding.authSubheading}
-                  </p>
-                </div>
-
-                <div className="mt-4 max-h-[46vh] overflow-y-auto pr-1">
-                  <SocialAuthPanel
-                    activeLang={selectedLang}
-                    onCompleteAuth={() => setStep(3)}
-                  />
-                </div>
-
-                <div className="mt-5 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/16 px-4 py-2.5 text-xs font-medium text-[#d4c1cc] hover:text-white"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>{previewOnboarding.backButton}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="btn-dolly-primary inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-xs font-semibold sm:text-sm"
-                  >
-                    <span>{previewOnboarding.nextButton}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
                 </div>
               </div>
             )}
@@ -441,7 +397,7 @@ export function FirstVisitGate({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-full border border-[#2AABEE]/50 bg-[#2AABEE]/18 px-3.5 py-2 text-xs font-semibold text-[#bae6fd] transition-colors hover:bg-[#2AABEE] hover:text-white"
                       >
-                        <span>✈️ Telegram (@Family_Dolly_bot)</span>
+                        <span>✈️ {previewUi.telegramShortBtn}</span>
                       </a>
 
                       <button
@@ -450,7 +406,7 @@ export function FirstVisitGate({
                         className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/22 bg-[#120f18] px-3.5 py-2 text-xs font-medium text-[#ffd6e9] hover:border-[#ff4d94]/50"
                       >
                         <CalendarPlus className="h-3.5 w-3.5 text-[#ff4d94]" />
-                        <span>.ics Alarm</span>
+                        <span>.ics</span>
                       </button>
                     </div>
 
@@ -509,15 +465,13 @@ export function FirstVisitGate({
                     {showInlineGuide && (
                       <div className="mt-3 space-y-1.5 rounded-xl border border-[#ffb6d9]/14 bg-[#0d0a12]/90 p-3 text-[11px] leading-relaxed text-[#e3d1db]">
                         <p className="font-semibold text-[#ffb6d9]">
-                          iPhone (Safari):
+                          {previewUi.homeInstallIosTitle}:
                         </p>
-                        <p>{previewDict.pwa.iosStep1}</p>
-                        <p>{previewDict.pwa.iosStep2}</p>
+                        <p>{previewUi.homeInstallIosSteps}</p>
                         <p className="pt-1 font-semibold text-[#ffb6d9]">
-                          Android (Chrome / Samsung):
+                          {previewUi.homeInstallAndroidTitle}:
                         </p>
-                        <p>{previewDict.pwa.androidStep1}</p>
-                        <p>{previewDict.pwa.androidStep2}</p>
+                        <p>{previewUi.homeInstallAndroidSteps}</p>
                       </div>
                     )}
                   </div>
@@ -527,7 +481,7 @@ export function FirstVisitGate({
                 <div className="mt-5 flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={() => setStep(1)}
                     className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/16 px-4 py-2.5 text-xs font-medium text-[#d4c1cc] hover:text-white"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />

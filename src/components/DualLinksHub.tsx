@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { PROFILE_CONFIG, type OfficialLinkItem } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { LiveStatusResponse } from "@/lib/tiktok-live";
 
 interface DualLinksHubProps {
@@ -37,7 +38,8 @@ function getLinkIcon(labelKey: OfficialLinkItem["labelKey"]) {
 }
 
 export function DualLinksHub({ liveStatus }: DualLinksHubProps) {
-  const { dict } = useLanguage();
+  const { lang, dict } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const isDollyLive = Boolean(liveStatus?.dolly.isLive);
   const isRoomLive = Boolean(liveStatus?.room.isLive);
 
@@ -278,14 +280,14 @@ export function DualLinksHub({ liveStatus }: DualLinksHubProps) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-bold text-[#fff5f9]">
-                        Telegram แจ้งเตือนไลฟ์สด
+                        {ui.telegramTitle}
                       </span>
                       <span className="rounded-full bg-[#2AABEE]/25 px-2 py-0.5 text-[10px] font-bold text-[#7dd3fc]">
-                        LIVE Bot
+                        {ui.telegramBadge}
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-xs text-[#bae6fd]/90">
-                      เด้งเตือนทันทีเมื่อ VJ Dolly หรือห้อง TOP-1919 ขึ้นไลฟ์
+                      {ui.telegramDesc}
                     </p>
                     <p className="mt-0.5 truncate font-mono text-[11px] text-[#7dd3fc]">
                       @Family_Dolly_bot

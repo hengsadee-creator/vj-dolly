@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
-      action?: "request" | "accept" | "subtitle" | "end";
+      action?: "request" | "accept" | "subtitle" | "end" | "clear";
       fanId?: string;
       fanName?: string;
       fanAvatar?: string;
@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
       speaker?: "fan" | "dolly";
       text?: string;
       sourceLang?: SupportedLang;
+      targetLang?: SupportedLang;
     };
 
     const fanId = (body.fanId ?? "").trim();
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     }
 
     const adminPin = req.headers.get("x-dolly-admin-pin");
-    const isAdminAction = body.speaker === "dolly";
+    const isAdminAction = body.speaker === "dolly" || body.action === "clear";
     if (isAdminAction && !(await verifyAdminPin(adminPin))) {
       return NextResponse.json({ error: "Admin PIN required" }, { status: 401 });
     }
@@ -77,26 +78,48 @@ export async function POST(req: NextRequest) {
       lastActivityAt: now,
     };
 
-    // 1. Atomic live translated subtitle/in-call chat (works anytime during call!)
+    // Always keep fan profile metadata up to date when provided by caller
+    if (body.fanLang) {
+      baseThread.fan.lang = body.fanLang;
+      baseThread.fan.updatedAt = now;
+    }
+    if (body.fanName?.trim()) {
+      baseThread.fan.name = body.fanName.trim().slice(0, 60);
+      baseThread.fan.updatedAt = now;
+    }
+    if (body.fanAvatar) {
+      baseThread.fan.avatar = body.fanAvatar;
+    }
+
+    // 1. Atomic live translated subtitle (two-way synced over PostgreSQL backup + PeerJS DataChannel)
     if (body.action === "subtitle" && body.text?.trim()) {
       const speaker = body.speaker === "dolly" ? "dolly" : "fan";
       const sourceLang: SupportedLang =
-        speaker === "dolly" ? "th" : body.sourceLang ?? baseThread.fan.lang;
+        speaker === "dolly"
+          ? body.sourceLang ?? "th"
+          : body.sourceLang ?? baseThread.fan.lang ?? "en";
       const targetLang: SupportedLang =
-        speaker === "dolly" ? baseThread.fan.lang : "th";
+        body.targetLang ??
+        (speaker === "dolly" ? baseThread.fan.lang ?? "en" : "th");
 
       const cleanText = body.text.trim().slice(0, 400);
-      const tr = await translateText({
-        text: cleanText,
-        sourceLang,
-        targetLang,
-      });
+
+      // Thai-to-Thai (or same-language) bypass — no unnecessary translation call!
+      let translatedText = cleanText;
+      if (sourceLang !== targetLang) {
+        const tr = await translateText({
+          text: cleanText,
+          sourceLang,
+          targetLang,
+        });
+        translatedText = tr.translatedText || cleanText;
+      }
 
       const sub: LiveCallSubtitle = {
         id: `sub_${crypto.randomBytes(5).toString("hex")}`,
         speaker,
         originalText: cleanText,
-        translatedText: tr.translatedText || cleanText,
+        translatedText,
         sourceLang,
         targetLang,
         createdAt: now,
@@ -140,23 +163,23 @@ export async function POST(req: NextRequest) {
         await Promise.allSettled([
           sendFanPersonalPush({
             fanId,
-            title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
-            body: "แตะเพื่อรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย",
-            url: `${siteUrl}/chat`,
+            title: "📹 VJ Dolly is calling you! 💕",
+            body: "Tap to answer your live 1-on-1 video call with VJ Dolly now.",
+            url: `${siteUrl}/call`,
             tag: "vj-dolly-incoming-call",
           }),
           notifyTelegramFan({
             fanId,
-            title: "📞 VJ Dolly กำลังวิดีโอคอลหาคุณ! 💕",
-            body: "แตะปุ่มด้านล่างเพื่อเปิดรับสายวิดีโอคอลสดกับ VJ Dolly ตอนนี้เลย!",
-            url: `${siteUrl}/chat`,
-            buttonLabel: "📹 รับสายวิดีโอคอลเลย",
+            title: "📹 VJ Dolly is calling you! 💕",
+            body: "Tap below to join your live 1-on-1 video call with real-time subtitles!",
+            url: `${siteUrl}/call`,
+            buttonLabel: "📹 Answer Video Call",
           }),
         ]);
       } else {
         await notifyTelegramAdmins({
-          title: `📞 ${baseThread.fan.name} กำลังวิดีโอคอลหาดอลลี่!`,
-          body: "แตะปุ่มด้านล่างเพื่อเปิดหน้า Admin รับสายวิดีโอคอล (กล้องหน้าเนียน 9:16)",
+          title: `📹 ${baseThread.fan.name} (${baseThread.fan.lang.toUpperCase()}) กำลังวิดีโอคอลหาดอลลี่!`,
+          body: "แตะปุ่มด้านล่างเพื่อเปิดหน้า Admin รับสายวิดีโอคอลสดพร้อมแปลภาษา 2 ทางทันที",
           url: `${siteUrl}/admin`,
           buttonLabel: "📹 เปิดหน้า Admin รับสาย",
         }).catch(() => {});
@@ -187,6 +210,16 @@ export async function POST(req: NextRequest) {
       };
       await savePrivateThread(baseThread);
       return NextResponse.json({ ok: true, callSession: baseThread.callSession });
+    }
+
+    // 5. Clear call session from queue (Admin only)
+    if (body.action === "clear") {
+      baseThread.callSession = undefined;
+      await Promise.all([
+        savePrivateThread(baseThread),
+        clearCallSubtitles(fanId),
+      ]);
+      return NextResponse.json({ ok: true, callSession: null });
     }
 
     return NextResponse.json({

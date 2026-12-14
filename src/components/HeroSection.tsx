@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowDownRight, ExternalLink, Radio, Sparkles } from "lucide-react";
+import { ExternalLink, Radio, Sparkles, Video } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { LiveStatusResponse } from "@/lib/tiktok-live";
 import { getThailandClockSnapshot } from "@/lib/time";
 
@@ -15,7 +16,8 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ liveStatus }: HeroSectionProps) {
-  const { dict, locale } = useLanguage();
+  const { lang, dict, locale } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const [countdownText, setCountdownText] = useState<string>("");
   const [inWindow, setInWindow] = useState<boolean>(false);
 
@@ -164,16 +166,12 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             </a>
 
             <Link
-              id="hero-chat-cta"
-              href="/chat"
+              id="hero-video-call-cta"
+              href="/call"
               className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/25 bg-[#16121c]/80 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
             >
-              <span>
-                {locale.startsWith("th")
-                  ? "แชทส่วนตัวกับดอลลี่ 💕"
-                  : "Chat with Dolly 💕"}
-              </span>
-              <ArrowDownRight className="h-4 w-4 text-[#ff4d94]" />
+              <Video className="h-4.5 w-4.5 text-[#ff4d94]" />
+              <span>{ui.heroVideoCallCta}</span>
             </Link>
           </div>
         </motion.div>

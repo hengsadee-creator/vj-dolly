@@ -3,16 +3,17 @@ import type { SupportedLang } from "@/i18n/types";
 const GOOGLE_LANG_MAP: Record<SupportedLang, string> = {
   en: "en",
   th: "th",
-  zh: "zh-CN",
+  "zh-CN": "zh-CN",
   "zh-TW": "zh-TW",
   ja: "ja",
   ko: "ko",
-  vi: "vi",
-  id: "id",
-  ms: "ms",
-  tl: "tl",
+  ar: "ar",
+  de: "de",
+  fr: "fr",
   es: "es",
-  lo: "lo",
+  it: "it",
+  ru: "ru",
+  id: "id",
 };
 
 export async function translateText(options: {

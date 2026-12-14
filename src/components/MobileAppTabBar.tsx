@@ -6,10 +6,11 @@ import {
   BellRing,
   Home,
   Image as ImageIcon,
-  MessageCircleHeart,
   UserRound,
+  Video,
 } from "lucide-react";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 
 interface MobileAppTabBarProps {
   isLive: boolean;
@@ -18,16 +19,16 @@ interface MobileAppTabBarProps {
 export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
   const pathname = usePathname();
   const { lang, dict } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
-  const isThai = lang === "th";
 
   const items = [
     { id: "tab-home", href: "/", label: dict.nav.home, icon: Home },
     {
-      id: "tab-chat",
-      href: "/chat",
-      label: isThai ? "แชท/คอล" : "Chat",
-      icon: MessageCircleHeart,
+      id: "tab-call",
+      href: "/call",
+      label: ui.navVideoCall,
+      icon: Video,
       highlight: true,
     },
     {
@@ -46,7 +47,7 @@ export function MobileAppTabBar({ isLive }: MobileAppTabBarProps) {
     {
       id: "tab-profile",
       href: "/profile",
-      label: isThai ? "โปรไฟล์" : "Profile",
+      label: ui.navProfile,
       icon: UserRound,
     },
   ];

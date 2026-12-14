@@ -19,6 +19,7 @@ import {
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { getPortalUiCopy } from "@/i18n/portalCopy";
 import {
   ALERT_PREFS_EVENT,
   ALERT_PREFS_KEY,
@@ -59,6 +60,7 @@ function getServerAlertPrefsSnapshot(): string {
 
 export function PwaInstallAlertHub() {
   const { lang, dict, onboarding } = useLanguage();
+  const ui = getPortalUiCopy(lang);
   const { user, effectiveFanId } = useAuth();
   const {
     platform,
@@ -374,10 +376,10 @@ export function PwaInstallAlertHub() {
           <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#2AABEE]/40 bg-[#2AABEE]/12 p-4 sm:flex-row sm:items-center">
             <div>
               <p className="text-sm font-bold text-[#fff5f9]">
-                ✈️ รับแจ้งเตือนผ่าน Telegram (@Family_Dolly_bot)
+                ✈️ {ui.telegramTitle} (@Family_Dolly_bot)
               </p>
               <p className="mt-0.5 text-xs text-[#bae6fd]">
-                เด้งแจ้งเตือนทันทีเมื่อ VJ Dolly หรือห้อง TOP-1919 ขึ้นไลฟ์ (รองรับ iPhone & Android 100%)
+                {ui.telegramDesc}
               </p>
             </div>
             <a
@@ -388,7 +390,7 @@ export function PwaInstallAlertHub() {
               rel="noopener noreferrer"
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#2AABEE] px-4 py-2 text-xs font-extrabold text-white shadow-[0_8px_22px_-6px_rgba(42,171,238,0.85)] transition-transform hover:scale-[1.02]"
             >
-              <span>เปิดบอทกด Start</span>
+              <span>{ui.telegramCta}</span>
             </a>
           </div>
 

@@ -25,7 +25,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(`${origin}/?auth_error=wechat_exchange`);
   }
 
-  const langPart = (state.split(":")[1] as SupportedLang | undefined) ?? "zh";
+  const langPart: SupportedLang =
+    (state.split(":")[1] as SupportedLang | undefined) ?? "zh-CN";
 
   await saveChannelSubscriber({
     channel: "wechat",

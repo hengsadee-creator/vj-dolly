@@ -1,6 +1,6 @@
 import type { Dictionary } from "./types";
 
-type CoreLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
+type CoreLang = "en" | "th" | "zh-CN" | "ja" | "ko" | "id";
 
 export const PWA_NAV_EXTRA: Record<
   CoreLang,
@@ -8,10 +8,9 @@ export const PWA_NAV_EXTRA: Record<
 > = {
   en: { home: "Home", alerts: "Alerts", installApp: "Get App" },
   th: { home: "หน้าแรก", alerts: "แจ้งเตือน", installApp: "โหลดแอป" },
-  zh: { home: "首页", alerts: "提醒", installApp: "安装应用" },
+  "zh-CN": { home: "首页", alerts: "提醒", installApp: "安装应用" },
   ja: { home: "ホーム", alerts: "通知", installApp: "アプリ追加" },
   ko: { home: "홈", alerts: "알림", installApp: "앱 설치" },
-  vi: { home: "Trang chủ", alerts: "Thông báo", installApp: "Tải App" },
   id: { home: "Beranda", alerts: "Notifikasi", installApp: "Pasang App" },
 };
 
@@ -27,7 +26,7 @@ export const COIN_SUPPORT_COPY: Record<
     title: "เติมเหรียญ TikTok Coins • ซัพพอร์ตดอลลี่",
     subtitle: "เติมเหรียญติ๊กต๊อกผ่านลิงก์ทางการ สะดวก คุ้ม และช่วยซัพพอร์ตดอลลี่ 💕",
   },
-  zh: {
+  "zh-CN": {
     title: "充值 TikTok 金币 • 应援 Dolly",
     subtitle: "通过官方链接充值金币，在直播间为 Dolly 送礼加油 💕",
   },
@@ -38,10 +37,6 @@ export const COIN_SUPPORT_COPY: Record<
   ko: {
     title: "TikTok 코인 충전 • Dolly 응원하기",
     subtitle: "공식 링크로 코인을 충전하고 라이브에서 Dolly를 응원해 주세요 💕",
-  },
-  vi: {
-    title: "Nạp Xu TikTok • Ủng Hộ Dolly",
-    subtitle: "Nạp xu TikTok qua link chính thức để tặng quà & cổ vũ Dolly 💕",
   },
   id: {
     title: "Isi Koin TikTok • Dukung Dolly",
@@ -150,7 +145,7 @@ export const PWA_DICTIONARIES: Record<CoreLang, Dictionary["pwa"]> = {
     openLiveNow: "เข้าห้องไลฟ์เลย",
   },
 
-  zh: {
+  "zh-CN": {
     eyebrow: "网页应用与开播提醒",
     title: "安装到手机桌面，不错过每场直播",
     subtitle:
@@ -292,54 +287,6 @@ export const PWA_DICTIONARIES: Record<CoreLang, Dictionary["pwa"]> = {
     liveToastRoomTitle: "✨ @TOP-1919 / top 191 라이브 중!",
     liveToastRoomBody: "@top1919s 메인 댄스 스테이지가 방송 중이에요! 탭해서 시청하세요.",
     openLiveNow: "라이브 입장",
-  },
-
-  vi: {
-    eyebrow: "WEB APP & THÔNG BÁO LIVE",
-    title: "Cài App Về Máy & Nhận Thông Báo Live",
-    subtitle:
-      "Cài trực tiếp lên màn hình chính trên mọi dòng điện thoại (iPhone, Samsung, Xiaomi, OPPO...) và nhận thông báo ngay khi Dolly hoặc phòng @TOP-1919 lên sóng.",
-    installCardTitle: "Tải Web App VJ Dolly",
-    installCardDesc:
-      "Tương thích mọi hãng điện thoại, không cần kho ứng dụng — mở toàn màn hình với biểu tượng VJ Dolly.",
-    installButtonNow: "Cài Đặt App Ngay",
-    installButtonGuide: "Hướng Dẫn Cài Lên Điện Thoại",
-    installedBadge: "Đã Cài App ✨",
-    supportedDevicesNote: "Hỗ trợ iPhone (iOS), Samsung, Xiaomi, OPPO, Vivo & Máy tính",
-    tiktokInAppHint:
-      "Đang mở trong TikTok? Chạm dấu ⋯ góc trên phải → Mở bằng Safari / Chrome để cài App.",
-    guideModalTitle: "Thêm VJ Dolly Vào Màn Hình Chính",
-    guideModalSubtitle: "Chỉ 2 bước cực nhanh, nhẹ máy trên mọi dòng điện thoại.",
-    iosStep1: "1. iPhone (Safari): Chạm nút Chia sẻ (⎋) ở thanh dưới cùng.",
-    iosStep2: "2. Cuộn xuống chọn \"Thêm vào MH chính\" (Add to Home Screen).",
-    iosStep3: "3. Chạm \"Thêm\" — biểu tượng App VJ Dolly sẽ hiện ngay trên màn hình!",
-    androidStep1: "1. Android (Chrome): Chạm biểu tượng menu (⋮) góc trên phải.",
-    androidStep2: "2. Chọn \"Cài đặt ứng dụng\" hoặc \"Thêm vào màn hình chính\".",
-    gotItButton: "Đã hiểu 💕",
-    alertsCardTitle: "Thông Báo LIVE Về Điện Thoại",
-    alertsCardDesc:
-      "Nhận thông báo khi VJ Dolly (@naomimouymumu) hoặc phòng @TOP-1919 / top 191 bắt đầu phát live.",
-    enableAlertsBtn: "Bật Thông Báo Điện Thoại",
-    alertsEnabledBadge: "Đã Bật Thông Báo",
-    alertsBlockedNote: "Trình duyệt đang chặn thông báo — hãy cho phép thông báo cho trang này.",
-    alertsIosInstallFirst:
-      "Trên iPhone/iPad: Hãy thêm Web App ra Màn hình chính trước rồi mở từ biểu tượng để bật thông báo iOS!",
-    toggleDollyTitle: "Thông báo VJ Dolly LIVE",
-    toggleDollyDesc: "Báo ngay khi @naomimouymumu lên sóng",
-    toggleRoomTitle: "Thông báo phòng @TOP-1919 / top 191",
-    toggleRoomDesc: "Báo ngay khi phòng @top1919s phát live",
-    togglePreLiveTitle: "Nhắc lịch live 04:00 AM ICT mỗi ngày",
-    togglePreLiveDesc: "Nhắc trước 15 phút trước giờ diễn hằng ngày",
-    testDollyBtn: "Thử Báo Dolly LIVE",
-    testRoomBtn: "Thử Báo TOP-1919",
-    testSentToast: "Đã gửi thông báo thử nghiệm!",
-    calendarBtn: "Thêm Lịch Nhắc Live Hằng Ngày Vào Lịch Máy (.ics)",
-    calendarHint: "Chạy tốt trên mọi iPhone & Android — nhắc trước 15 phút mỗi ngày kể cả khi tắt app.",
-    liveToastDollyTitle: "🔴 VJ Dolly Đang LIVE! 💕",
-    liveToastDollyBody: "@naomimouymumu vừa lên sóng TikTok! Vào cổ vũ Dolly ngay nào.",
-    liveToastRoomTitle: "✨ Phòng @TOP-1919 / top 191 Đang LIVE!",
-    liveToastRoomBody: "Sân khấu chính @top1919s đang phát trực tiếp — nhấn để xem ngay!",
-    openLiveNow: "Vào LIVE Ngay",
   },
 
   id: {

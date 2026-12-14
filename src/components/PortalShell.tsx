@@ -87,7 +87,10 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
   const isChatRoute =
-    normalizedPath === "/chat" || normalizedPath.endsWith("/chat");
+    normalizedPath === "/call" ||
+    normalizedPath.endsWith("/call") ||
+    normalizedPath === "/chat" ||
+    normalizedPath.endsWith("/chat");
   const isAdminRoute =
     normalizedPath === "/admin" || normalizedPath.endsWith("/admin");
   const hideBottomChrome = isChatRoute || isAdminRoute;

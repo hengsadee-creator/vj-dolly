@@ -1,16 +1,17 @@
 export type SupportedLang =
   | "en"
   | "th"
-  | "zh"
+  | "zh-CN"
   | "zh-TW"
   | "ja"
   | "ko"
-  | "vi"
-  | "id"
-  | "ms"
-  | "tl"
+  | "ar"
+  | "de"
+  | "fr"
   | "es"
-  | "lo";
+  | "it"
+  | "ru"
+  | "id";
 
 export interface LanguageOption {
   code: SupportedLang;
@@ -19,6 +20,7 @@ export interface LanguageOption {
   flag: string;
   locale: string;
   greeting: string;
+  dir?: "ltr" | "rtl";
 }
 
 export interface Dictionary {

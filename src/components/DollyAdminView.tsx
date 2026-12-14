@@ -10,14 +10,13 @@ import {
   Lock,
   LogOut,
   Megaphone,
-  MessageSquare,
   PhoneIncoming,
   Radio,
   RefreshCw,
-  Send,
   Settings2,
   Shield,
   Smartphone,
+  Trash2,
   Users,
   Video,
 } from "lucide-react";
@@ -48,8 +47,8 @@ const ANNOUNCEMENT_LINK_PRESETS = [
     url: `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`,
   },
   {
-    label: "💬 หน้าแชทดอลลี่",
-    url: "https://vj-dolly.vercel.app/chat",
+    label: "📹 วิดีโอคอลกับดอลลี่",
+    url: "https://vj-dolly.vercel.app/call",
   },
   {
     label: "🌐 หน้าแรกเว็บ",
@@ -68,13 +67,10 @@ export function DollyAdminView() {
     }
   });
   const [authError, setAuthError] = useState<string | null>(null);
-  const [adminTab, setAdminTab] = useState<"inbox" | "settings">("inbox");
+  const [adminTab, setAdminTab] = useState<"queue" | "settings">("queue");
 
   const [threads, setThreads] = useState<PrivateFanThread[]>([]);
   const [downloads, setDownloads] = useState<number>(1248);
-  const [selectedFanId, setSelectedFanId] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState("");
-  const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [videoCallFan, setVideoCallFan] = useState<PrivateFanThread | null>(
     null
@@ -464,36 +460,43 @@ export function DollyAdminView() {
         t.callSession.initiatedBy !== "dolly"
     ) ?? null;
 
-  const selectedThread =
-    threads.find((t) => t.fan.fanId === selectedFanId) ?? threads[0] ?? null;
+  const sortedCallQueue = [...threads].sort((a, b) => {
+    const score = (t: PrivateFanThread) =>
+      t.callSession?.status === "ringing"
+        ? 3
+        : t.callSession?.status === "active"
+          ? 2
+          : t.callSession
+            ? 1
+            : 0;
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    return b.lastActivityAt.localeCompare(a.lastActivityAt);
+  });
 
-  const handleDollyReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activePin || !selectedThread || !replyText.trim() || !hasBackend) return;
-    setSending(true);
-    try {
-      const res = await fetch(`${apiBase}/api/admin/inbox`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-dolly-admin-pin": activePin,
-        },
-        body: JSON.stringify({
-          fanId: selectedThread.fan.fanId,
-          text: replyText.trim(),
-        }),
-      });
-      if (res.ok) {
-        setReplyText("");
-        await loadInbox(activePin);
-      }
-    } finally {
-      setSending(false);
-    }
+  const ringingCount = threads.filter(
+    (t) => t.callSession?.status === "ringing"
+  ).length;
+
+  const handleClearQueueItem = async (fanId: string) => {
+    if (!activePin || !hasBackend) return;
+    await fetch(`${apiBase}/api/call`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-dolly-admin-pin": activePin,
+      },
+      body: JSON.stringify({ action: "clear", fanId, speaker: "dolly" }),
+    }).catch(() => {});
+    await loadInbox(activePin);
   };
 
   const getFlag = (code: string) =>
     LANGUAGE_OPTIONS.find((l) => l.code === code)?.flag ?? "🌐";
+
+  const getLangName = (code: string) =>
+    LANGUAGE_OPTIONS.find((l) => l.code === code)?.nativeName ??
+    code.toUpperCase();
 
   if (!activePin) {
     return (
@@ -509,7 +512,7 @@ export function DollyAdminView() {
             VJ Dolly Admin Studio
           </h1>
           <p className="mt-1.5 text-xs text-[#b6a3ae]">
-            พื้นที่สำหรับดอลลี่เท่านั้น — ตอบแชทแฟนคลับทุกภาษา, รับสายวิดีโอคอล, ยิงประกาศแจ้งเตือน และตั้งค่าหลังบ้าน
+            พื้นที่สำหรับดอลลี่เท่านั้น — รับสายวิดีโอคอลสดพร้อมแปลภาษา 2 ทาง, ยิงประกาศแจ้งเตือน และตั้งค่าหลังบ้าน
           </p>
 
           <input
@@ -552,20 +555,18 @@ export function DollyAdminView() {
             <span className="flex h-3.5 w-3.5 animate-ping rounded-full bg-white" />
             <div>
               <p className="text-sm font-extrabold text-white">
-                📞 {getFlag(incomingFanCallThread.fan.lang)}{" "}
-                {incomingFanCallThread.fan.name} กำลังวิดีโอคอลหาดอลลี่!
+                📹 {getFlag(incomingFanCallThread.fan.lang)}{" "}
+                {incomingFanCallThread.fan.name} (
+                {incomingFanCallThread.fan.lang.toUpperCase()}) กำลังวิดีโอคอลหาดอลลี่!
               </p>
               <p className="text-xs text-[#ffd6e9]">
-                กดปุ่มด้านขวาเพื่อเปิดกล้องหน้าเนียน 9:16 และรับสายทันที
+                แตะปุ่มด้านขวาเพื่อเปิดกล้องแนวตั้ง 9:16 และรับสายพร้อมซับไตเติ้ลแปลภาษา 2 ทางทันที
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setSelectedFanId(incomingFanCallThread.fan.fanId);
-              setVideoCallFan(incomingFanCallThread);
-            }}
+            onClick={() => setVideoCallFan(incomingFanCallThread)}
             className="btn-dolly-primary inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold"
           >
             <Video className="h-4 w-4" />
@@ -578,17 +579,19 @@ export function DollyAdminView() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-full border border-[#ffb6d9]/16 bg-[#130e1a] p-1">
           <button
-            id="admin-tab-inbox"
+            id="admin-tab-queue"
             type="button"
-            onClick={() => setAdminTab("inbox")}
+            onClick={() => setAdminTab("queue")}
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-all ${
-              adminTab === "inbox"
+              adminTab === "queue"
                 ? "bg-[#ff4d94] text-white shadow-[0_6px_18px_-6px_rgba(255,46,136,0.85)]"
                 : "text-[#c9b4c0] hover:text-white"
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>แชท & คอล ({threads.length})</span>
+            <Video className="h-3.5 w-3.5" />
+            <span>
+              คิววิดีโอคอล ({ringingCount > 0 ? `${ringingCount} สายเข้า` : sortedCallQueue.length})
+            </span>
           </button>
           <button
             id="admin-tab-settings"
@@ -1028,46 +1031,67 @@ export function DollyAdminView() {
           </div>
         </div>
       ) : (
-        /* Split Private Inbox (Dolly sees everyone; Fans NEVER see each other) */
-        <div className="glass-dolly grid min-h-[65dvh] grid-cols-1 overflow-hidden rounded-[30px] lg:grid-cols-12">
-          {/* Left Fan List */}
-          <div className="border-b border-[#ffb6d9]/14 bg-[#120e1a]/90 lg:col-span-4 lg:border-r lg:border-b-0">
-            <div className="flex items-center justify-between border-b border-[#ffb6d9]/12 px-4 py-3.5">
-              <span className="flex items-center gap-2 text-xs font-bold text-[#fff5f9]">
-                <MessageSquare className="h-4 w-4 text-[#ff4d94]" />
-                <span>กล่องข้อความแฟนคลับ ({threads.length})</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => void loadInbox(activePin)}
-                className="rounded-full p-1.5 text-[#ffb6d9] hover:bg-[#ff4d94]/16"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-                />
-              </button>
+        /* Clean Incoming Video Call Queue — 1-Tap Accept & Connect */
+        <div className="glass-dolly overflow-hidden rounded-[30px] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ffb6d9]/14 pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#ff4d94]/20 text-[#ff4d94]">
+                <Video className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-[family-name:var(--font-display)] text-lg font-bold text-[#fff5f9]">
+                  คิววิดีโอคอลสด ({sortedCallQueue.length})
+                </h2>
+                <p className="text-xs text-[#b6a3ae]">
+                  แตะปุ่ม &ldquo;รับสาย / เชื่อมต่อ&rdquo; ครั้งเดียวเพื่อเปิดกล้องแนวตั้ง 9:16 พร้อมแปลภาษาอัตโนมัติ 2 ทาง
+                </p>
+              </div>
             </div>
 
-            <div className="max-h-[58dvh] divide-y divide-[#ffb6d9]/10 overflow-y-auto">
-              {threads.length === 0 ? (
-                <p className="p-6 text-center text-xs text-[#9b8693]">
-                  ยังไม่มีข้อความจากแฟนคลับ — เมื่อมีแฟนทักเข้ามาในหน้า /chat ข้อความจะขึ้นที่นี่พร้อมแปลเป็นภาษาไทยทันที
-                </p>
-              ) : (
-                threads.map((t) => {
-                  const isSelected = selectedThread?.fan.fanId === t.fan.fanId;
-                  const isRinging = t.callSession?.status === "ringing";
-                  const lastMsg = t.messages[t.messages.length - 1];
-                  return (
-                    <button
-                      key={t.fan.fanId}
-                      type="button"
-                      onClick={() => setSelectedFanId(t.fan.fanId)}
-                      className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors ${
-                        isSelected ? "bg-[#ff4d94]/18" : "hover:bg-[#ff4d94]/8"
-                      }`}
-                    >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#ffb6d9]/35 bg-[#1b1526] text-xs font-bold text-[#ffd6e9]">
+            <button
+              type="button"
+              onClick={() => void loadInbox(activePin)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/22 bg-[#14101c] px-3.5 py-2 text-xs font-semibold text-[#ffd6e9] hover:border-[#ff4d94]"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+              <span>รีเฟรชคิว</span>
+            </button>
+          </div>
+
+          {sortedCallQueue.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#ffb6d9]/20 bg-[#ff4d94]/10 text-[#ff4d94]">
+                <PhoneIncoming className="h-6 w-6" />
+              </div>
+              <p className="mt-4 text-sm font-bold text-[#fff5f9]">
+                ยังไม่มีสายวิดีโอคอลเข้าในตอนนี้
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-[#9b8693]">
+                เมื่อแฟนคลับกดปุ่ม &ldquo;Video Call&rdquo; จากหน้าเว็บ สายจะเด้งขึ้นมาด้านบนทันทีพร้อมชื่อและภาษาที่เขาใช้
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {sortedCallQueue.map((t) => {
+                const status = t.callSession?.status;
+                const isRinging = status === "ringing";
+                const isActive = status === "active";
+
+                return (
+                  <div
+                    key={t.fan.fanId}
+                    className={`flex flex-col justify-between gap-4 rounded-[24px] border p-4 transition-all ${
+                      isRinging
+                        ? "border-[#ff4d94] bg-gradient-to-br from-[#ff2e88]/22 to-[#16101f] shadow-[0_12px_34px_-12px_rgba(255,46,136,0.7)]"
+                        : isActive
+                          ? "border-emerald-400/50 bg-emerald-500/10"
+                          : "border-[#ffb6d9]/14 bg-[#14101c]/85"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#ffb6d9]/35 bg-[#1b1526] text-sm font-bold text-[#ffd6e9]">
                         {t.fan.avatar ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -1079,129 +1103,66 @@ export function DollyAdminView() {
                           t.fan.name.slice(0, 1).toUpperCase()
                         )}
                       </div>
+
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-semibold text-[#fff5f9]">
+                          <p className="truncate text-sm font-bold text-[#fff5f9]">
                             {getFlag(t.fan.lang)} {t.fan.name}
                           </p>
                           {isRinging ? (
-                            <span className="animate-pulse rounded-full bg-[#ff2e88] px-2 py-0.5 text-[10px] font-bold text-white">
-                              📞 โทรเข้า!
+                            <span className="shrink-0 animate-pulse rounded-full bg-[#ff2e88] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                              📞 กำลังโทรเข้า!
                             </span>
-                          ) : t.unreadForDolly > 0 ? (
-                            <span className="rounded-full bg-[#ff4d94] px-2 py-0.5 text-[10px] font-bold text-white">
-                              {t.unreadForDolly}
+                          ) : isActive ? (
+                            <span className="shrink-0 rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                              🟢 กำลังคุยสาย
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="shrink-0 rounded-full border border-white/15 px-2.5 py-0.5 text-[10px] text-[#9b8693]">
+                              วางสายแล้ว
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-[#b6a3ae]">
-                          {lastMsg
-                            ? lastMsg.sender === "fan"
-                              ? lastMsg.translatedText || lastMsg.originalText
-                              : `ดอลลี่: ${lastMsg.originalText}`
-                            : "เริ่มการสนทนา"}
+                        <p className="mt-1 text-xs text-[#ffb6d9]">
+                          ภาษา: {getLangName(t.fan.lang)} (
+                          {t.fan.lang === "th"
+                            ? "ไทย ↔ ไทย"
+                            : `แปลอัตโนมัติ ${t.fan.lang.toUpperCase()} ↔ TH`}
+                          )
                         </p>
                       </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                    </div>
 
-          {/* Right Active Chat & Dolly Thai Reply Window */}
-          <div className="flex flex-col lg:col-span-8">
-            {selectedThread ? (
-              <>
-                <div className="flex items-center justify-between gap-3 border-b border-[#ffb6d9]/14 px-5 py-3.5">
-                  <div>
-                    <p className="text-sm font-bold text-[#fff5f9]">
-                      {getFlag(selectedThread.fan.lang)} {selectedThread.fan.name}
-                    </p>
-                    <p className="text-[11px] text-[#ffb6d9]">
-                      ภาษาของแฟนคลับ: {selectedThread.fan.lang.toUpperCase()} •
-                      ดอลลี่พิมพ์ไทยแล้วระบบแปลส่งกลับ + แจ้งเตือนมือถือแฟนอัตโนมัติ
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setVideoCallFan(selectedThread)}
-                    className="btn-dolly-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
-                  >
-                    <Video className="h-4 w-4" />
-                    <span>
-                      {selectedThread.callSession?.status === "ringing"
-                        ? "รับสายวิดีโอคอล (หน้าเนียน)"
-                        : "เปิดกล้องคอลหาแฟน"}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="flex-1 space-y-3 overflow-y-auto p-5">
-                  {selectedThread.messages.map((msg) => {
-                    const isDolly = msg.sender === "dolly";
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex ${isDolly ? "justify-end" : "justify-start"}`}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setVideoCallFan(t)}
+                        className="btn-dolly-primary flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-extrabold"
                       >
-                        <div
-                          className={`max-w-[82%] rounded-[20px] px-4 py-3 text-sm ${
-                            isDolly
-                              ? "bg-gradient-to-br from-[#ff4d94] to-[#e11d74] text-white"
-                              : "border border-[#ffb6d9]/18 bg-[#181322] text-[#fff5f9]"
-                          }`}
-                        >
-                          {msg.imageDataUrl && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={msg.imageDataUrl}
-                              alt="Fan attachment"
-                              className="mb-2 max-h-56 rounded-xl object-cover"
-                            />
-                          )}
-                          {/* Dolly ALWAYS reads Thai first! */}
-                          <p className="font-medium">
-                            {isDolly ? msg.originalText : msg.translatedText}
-                          </p>
-                          <p className="mt-1 border-t border-white/15 pt-1 text-[11px] opacity-80">
-                            {isDolly
-                              ? `ส่งแปล (${msg.targetLang.toUpperCase()}): ${msg.translatedText}`
-                              : `ต้นฉบับ (${msg.originalLang.toUpperCase()}): ${msg.originalText}`}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        <Video className="h-4 w-4" />
+                        <span>
+                          {isRinging
+                            ? "รับสาย & เปิดกล้องทันที"
+                            : "โทรวิดีโอคอลกลับ"}
+                        </span>
+                      </button>
 
-                <form
-                  onSubmit={(e) => void handleDollyReply(e)}
-                  className="flex items-center gap-2 border-t border-[#ffb6d9]/14 bg-[#120e1a]/95 p-4"
-                >
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder={`ตอบกลับเป็นภาษาไทย (จะแปลเป็น ${selectedThread.fan.lang.toUpperCase()} อัตโนมัติ)...`}
-                    className="flex-1 rounded-full border border-[#ffb6d9]/20 bg-[#181322] px-4 py-2.5 text-sm text-white placeholder-[#8e7a86] focus:border-[#ff4d94] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sending || !replyText.trim()}
-                    className="btn-dolly-primary flex h-10 w-10 items-center justify-center rounded-full disabled:opacity-50"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </form>
-              </>
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-[#9b8693]">
-                เลือกแฟนคลับจากรายการด้านซ้ายเพื่ออ่านข้อความ (แปลเป็นไทยแล้ว) และตอบกลับได้ทันที
-              </div>
-            )}
-          </div>
+                      {!isRinging && (
+                        <button
+                          type="button"
+                          onClick={() => void handleClearQueueItem(t.fan.fanId)}
+                          title="ล้างสถานะสายนี้"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#ffb6d9]/18 bg-[#120e19] text-[#a58e9b] hover:border-rose-400/50 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1213,6 +1174,7 @@ export function DollyAdminView() {
           fanName={videoCallFan.fan.name}
           fanLang={videoCallFan.fan.lang}
           adminPin={activePin}
+          autoConnect
           onClose={() => setVideoCallFan(null)}
         />
       )}

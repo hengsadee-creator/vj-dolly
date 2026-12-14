@@ -10,10 +10,10 @@ import {
 } from "./extraLanguages";
 import { PAGES_EXTRA_COPY } from "./pagesCopy";
 
-export type CoreLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
+export type CoreLang = "en" | "th" | "zh-CN" | "ja" | "ko" | "id";
 
-const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
-  {
+const CORE_LANGUAGE_OPTIONS: Record<CoreLang, LanguageOption> = {
+  en: {
     code: "en",
     nativeName: "English",
     englishName: "English",
@@ -21,7 +21,7 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     locale: "en-US",
     greeting: "Welcome, Dolly's Fan!",
   },
-  {
+  th: {
     code: "th",
     nativeName: "ภาษาไทย",
     englishName: "Thai",
@@ -29,15 +29,15 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     locale: "th-TH",
     greeting: "ยินดีต้อนรับสู่โลกของดอลลี่ 💕",
   },
-  {
-    code: "zh",
+  "zh-CN": {
+    code: "zh-CN",
     nativeName: "简体中文",
     englishName: "Simplified Chinese",
     flag: "🇨🇳",
     locale: "zh-CN",
     greeting: "欢迎来到 Dolly 的官方粉丝空间 💕",
   },
-  {
+  ja: {
     code: "ja",
     nativeName: "日本語",
     englishName: "Japanese",
@@ -45,7 +45,7 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     locale: "ja-JP",
     greeting: "Dollyの公式ファンポータルへようこそ 💕",
   },
-  {
+  ko: {
     code: "ko",
     nativeName: "한국어",
     englishName: "Korean",
@@ -53,15 +53,7 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     locale: "ko-KR",
     greeting: "Dolly 공식 팬 포털에 오신 것을 환영해요 💕",
   },
-  {
-    code: "vi",
-    nativeName: "Tiếng Việt",
-    englishName: "Vietnamese",
-    flag: "🇻🇳",
-    locale: "vi-VN",
-    greeting: "Chào mừng bạn đến với thế giới của Dolly 💕",
-  },
-  {
+  id: {
     code: "id",
     nativeName: "Bahasa Indonesia",
     englishName: "Indonesian",
@@ -69,11 +61,27 @@ const CORE_LANGUAGE_OPTIONS: LanguageOption[] = [
     locale: "id-ID",
     greeting: "Selamat datang di portal resmi Dolly 💕",
   },
-];
+};
 
+const EXTRA_MAP = Object.fromEntries(
+  EXTRA_LANGUAGE_OPTIONS.map((o) => [o.code, o])
+) as Record<string, LanguageOption>;
+
+// Exact 13 high-value global languages + Thai in requested order
 export const LANGUAGE_OPTIONS: LanguageOption[] = [
-  ...CORE_LANGUAGE_OPTIONS,
-  ...EXTRA_LANGUAGE_OPTIONS,
+  CORE_LANGUAGE_OPTIONS.en,
+  CORE_LANGUAGE_OPTIONS.th,
+  CORE_LANGUAGE_OPTIONS["zh-CN"],
+  EXTRA_MAP["zh-TW"],
+  CORE_LANGUAGE_OPTIONS.ja,
+  CORE_LANGUAGE_OPTIONS.ko,
+  EXTRA_MAP.ar,
+  EXTRA_MAP.de,
+  EXTRA_MAP.fr,
+  EXTRA_MAP.es,
+  EXTRA_MAP.it,
+  EXTRA_MAP.ru,
+  CORE_LANGUAGE_OPTIONS.id,
 ];
 
 export const SUPPORTED_LANG_CODES: SupportedLang[] = LANGUAGE_OPTIONS.map(
@@ -93,24 +101,28 @@ export function detectBrowserLanguage(): SupportedLang {
     if (
       lower === "zh-tw" ||
       lower === "zh-hk" ||
+      lower === "zh-mo" ||
       lower === "zh-hant" ||
       lower.startsWith("zh-hant")
     ) {
       return "zh-TW";
     }
+    if (lower.startsWith("zh")) {
+      return "zh-CN";
+    }
     const code = lower.split("-")[0];
-    if (code === "fil" || code === "tl") return "tl";
     if (
-      code === "th" ||
       code === "en" ||
-      code === "zh" ||
+      code === "th" ||
       code === "ja" ||
       code === "ko" ||
-      code === "vi" ||
-      code === "id" ||
-      code === "ms" ||
+      code === "ar" ||
+      code === "de" ||
+      code === "fr" ||
       code === "es" ||
-      code === "lo"
+      code === "it" ||
+      code === "ru" ||
+      code === "id"
     ) {
       return code;
     }
@@ -390,7 +402,7 @@ const RAW_DICTIONARIES: Record<CoreLang, BaseDictionary> = {
     },
   },
 
-  zh: {
+  "zh-CN": {
     meta: {
       title: "VJ Dolly — 官方精彩瞬间与全球粉丝站",
       description:
@@ -781,138 +793,6 @@ const RAW_DICTIONARIES: Record<CoreLang, BaseDictionary> = {
     },
   },
 
-  vi: {
-    meta: {
-      title: "VJ Dolly — Khoảnh Khắc Chính Thức & Cổng Fan Toàn Cầu",
-      description:
-        "Trang fan chính thức của VJ Dolly (@naomimouymumu), Dance VJ Thái Lan thuộc @TOP-1919 / top 191.",
-    },
-    gate: {
-      eyebrow: "CỔNG FAN CHÍNH THỨC • THÁI LAN",
-      heading: "Chọn Ngôn Ngữ Của Bạn",
-      subheading:
-        "Chào mừng đến với Official Moments của VJ Dolly. Hãy chọn ngôn ngữ bạn muốn nhé 💕",
-      recommended: "Đề xuất",
-      enterButton: "Vào Thế Giới Của Dolly",
-      rememberNote: "Lựa chọn sẽ được lưu tự động — bạn có thể đổi bất cứ lúc nào ở thanh trên.",
-    },
-    nav: {
-      moments: "Khoảnh khắc",
-      schedule: "Lịch Live",
-      links: "Liên kết",
-      language: "Ngôn ngữ",
-    },
-    hero: {
-      officialPortal: "OFFICIAL MOMENTS",
-      role: "Dance VJ Thái Lan 🇹🇭",
-      bio: "Chào bạn! Mình là Dolly 🇹🇭 Dance VJ Thái Lan. Mê nhảy và thích lan tỏa niềm vui! Vào live ủng hộ và quẩy cùng mình nhé 💕",
-      liveNowBadge: "ĐANG LIVE • DOLLY",
-      liveNowRoomBadge: "ĐANG LIVE • PHÒNG TOP-1919",
-      joinLiveCta: "Vào Phòng LIVE Của Dolly",
-      joinRoomLiveCta: "Xem LIVE @TOP-1919",
-      visitTikTokCta: "Theo dõi @naomimouymumu",
-      exploreMoments: "Xem Khoảnh Khắc",
-      offlineStatusPrefix: "Đang nghỉ ngơi",
-      nextLivePrefix: "Lịch live tiếp theo",
-      nextLiveCountdownLabel: "Bắt đầu sau",
-      dailyLiveWindowShort: "04:00 - 08:00 AM (Giờ Thái Lan)",
-      hoursShort: "g",
-      minutesShort: "p",
-      secondsShort: "s",
-      activeWindowNote: "Đang trong khung giờ live hằng ngày",
-    },
-    clock: {
-      thailandTimeLabel: "Giờ Thái Lan Trực Tiếp",
-      bangkokZone: "Bangkok • ICT (UTC+7)",
-      regularScheduleTitle: "Lịch Live Hằng Ngày",
-      dailyLabel: "Phát sóng mỗi ngày",
-      thailandScheduleLabel: "Giờ Thái Lan",
-      yourLocalTimeLabel: "Giờ Địa Phương Của Bạn",
-      sameTimezoneNote: "Bạn cùng múi giờ với Dolly luôn!",
-      nextDayHint: "+1 ngày",
-      prevDayHint: "-1 ngày",
-      countdownTitle: "Đếm ngược tới phiên live 04:00 AM ICT",
-      liveRightNowNote: "Đã tới giờ live rồi — nhấn vào cổ vũ Dolly ngay!",
-    },
-    links: {
-      sectionEyebrow: "KÊNH CHÍNH THỨC",
-      sectionTitle: "Kết Nối & Cháy Hết Mình Cùng Dolly",
-      sectionSubtitle:
-        "Các kênh cá nhân đã xác minh của VJ Dolly và kênh phòng nhảy chính thức TOP-1919 / top 191.",
-      personalHubTag: "KÊNH CÁ NHÂN",
-      personalHubTitle: "VJ Dolly Hub",
-      personalHubDesc:
-        "Vào thẳng phòng TikTok LIVE của Dolly, xem clip nhảy và nhật ký Lemon8 mỗi ngày.",
-      agencyHubTag: "PHÒNG & CÔNG TY",
-      agencyHubTitle: "TOP-1919 / top 191",
-      agencyHubDesc:
-        "Kênh phòng Dance VJ chính thức nơi Dolly biểu diễn cùng đội ngũ TOP-1919.",
-      openAction: "Mở",
-      badges: {
-        liveSpotlight: "Phòng LIVE",
-        official: "Chính thức",
-        dailyUpdates: "Đời sống",
-        agencyRoom: "Phòng chính thức",
-      },
-      items: {
-        tiktokLive: {
-          title: "Phòng TikTok LIVE",
-          subtitle: "Xem Dolly nhảy và trò chuyện trực tiếp",
-        },
-        tiktokProfile: {
-          title: "Trang TikTok Chính Thức",
-          subtitle: "Clip nhảy, hậu trường & cập nhật mới nhất",
-        },
-        lemon8: {
-          title: "Nhật Ký Lemon8",
-          subtitle: "Outfit, làm đẹp & ảnh xinh mỗi ngày",
-        },
-        fanSupport: {
-          title: "Ủng Hộ & Fan Club",
-          subtitle: "Gửi tim và cổ vũ Dolly trong giờ live 💕",
-        },
-        roomChannel: {
-          title: "Kênh Phòng TOP-1919 / top 191",
-          subtitle: "Kênh chính thức và highlight sân khấu",
-        },
-        roomLive: {
-          title: "Sân Khấu Live TOP-1919",
-          subtitle: "Xem buổi phát sóng trực tiếp của phòng top 191",
-        },
-      },
-    },
-    gallery: {
-      eyebrow: "BỘ SƯU TẬP CHÍNH THỨC",
-      title: "Official Moments",
-      subtitle:
-        "Khoảnh khắc tỏa sáng trên sân khấu và hậu trường siêu dễ thương — đồng bộ từ bộ sưu tập của Dolly.",
-      liveSyncDrive: "Đồng bộ Google Drive",
-      curatedArchive: "Bộ sưu tập chính thức của Dolly",
-      allFilter: "Tất cả",
-      favoritesFilter: "Yêu thích",
-      photosCount: "ảnh",
-      tapToView: "Xem ảnh",
-      lovedTooltip: "Bỏ thích",
-      loveTooltip: "Thả tim",
-      emptyFavorites: "Chạm biểu tượng trái tim để lưu khoảnh khắc Dolly bạn yêu thích nhé 💕",
-      lightboxSwipeHint: "Vuốt hoặc dùng phím mũi tên để xem ảnh tiếp",
-      closeLabel: "Đóng",
-      captions: {
-        moment1: "Nháy mắt thả tim má siêu đáng yêu trước giờ diễn 💕",
-        moment2: "Năng lượng rực rỡ trên sân khấu TOP-1919 ✨",
-        moment3: "Váy đen nơ trắng kiêu kỳ sẵn sàng tỏa sáng",
-        moment4: "Selfie lung linh dưới ánh đèn hồng sân khấu",
-        moment5: "Giơ tay chữ V gửi lời chào hậu trường tới fan ✌️",
-        moment6: "Phút nghỉ ngơi lấp lánh sau buổi tập",
-      },
-    },
-    footer: {
-      craftedFor: "Cổng Fan Toàn Cầu Chính Thức của VJ Dolly (@naomimouymumu)",
-      dailyLiveReminder: "Live mỗi ngày 04:00 - 08:00 AM ICT • @TOP-1919 / top 191",
-      backToTop: "Lên đầu trang",
-    },
-  },
-
   id: {
     meta: {
       title: "VJ Dolly — Momen Resmi & Portal Penggemar Global",
@@ -1076,9 +956,7 @@ export const DICTIONARIES: Record<SupportedLang, Dictionary> = {
   ...CORE_DICTIONARIES,
   ...buildExtraDictionaries(
     CORE_DICTIONARIES.en,
-    CORE_DICTIONARIES.th,
-    CORE_DICTIONARIES.zh,
-    CORE_DICTIONARIES.id
+    CORE_DICTIONARIES["zh-CN"]
   ),
 };
 

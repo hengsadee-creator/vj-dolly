@@ -130,7 +130,7 @@ export async function broadcastWeChatLiveAlert(
 
   await Promise.all(
     targets.map(async (sub) => {
-      const dict = DICTIONARIES[sub.lang] ?? DICTIONARIES.zh;
+      const dict = DICTIONARIES[sub.lang] ?? DICTIONARIES["zh-CN"];
       const title =
         channel === "dolly"
           ? dict.pwa.liveToastDollyTitle

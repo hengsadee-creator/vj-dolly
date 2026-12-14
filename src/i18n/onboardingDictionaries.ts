@@ -1,7 +1,7 @@
 import type { SupportedLang } from "./types";
-import { EXTRA_ONBOARDING_COPY } from "./extraLanguages";
+import { buildExtraOnboardingCopy } from "./extraLanguages";
 
-type CoreLang = "en" | "th" | "zh" | "ja" | "ko" | "vi" | "id";
+type CoreLang = "en" | "th" | "zh-CN" | "ja" | "ko" | "id";
 
 export interface OnboardingCopy {
   step1Label: string;
@@ -118,7 +118,7 @@ const CORE_ONBOARDING_COPY: Record<CoreLang, OnboardingCopy> = {
     driveRefreshing: "กำลังซิงก์...",
   },
 
-  zh: {
+  "zh-CN": {
     step1Label: "语言",
     step2Label: "登录",
     step3Label: "应用与提醒",
@@ -229,43 +229,6 @@ const CORE_ONBOARDING_COPY: Record<CoreLang, OnboardingCopy> = {
     driveRefreshing: "동기화 중...",
   },
 
-  vi: {
-    step1Label: "Ngôn ngữ",
-    step2Label: "Đăng nhập",
-    step3Label: "App & Thông báo",
-    nextButton: "Tiếp tục",
-    backButton: "Quay lại",
-    skipAndEnter: "Bỏ qua",
-    finishButton: "Vào Thế Giới Của Dolly 💕",
-    settingsTitle: "Cài đặt App & Tài khoản",
-    settingsButton: "Cài đặt",
-    authHeading: "Đăng nhập bằng Gmail (Tùy chọn)",
-    authSubheading:
-      "Liên kết Gmail để đồng bộ hồ sơ fan & thông báo LIVE chạy nền — hoặc tiếp tục ngay không cần Gmail.",
-    gmailSignInBtn: "Tiếp tục với Google (Gmail)",
-    guestContinueBtn: "Tiếp tục không cần Gmail",
-    guestHint: "Không cần tài khoản — vẫn xem ảnh, tải app và nhận thông báo đầy đủ.",
-    gmailSignedInAs: "Đã đăng nhập Gmail",
-    guestBadge: "Khách (Không Gmail)",
-    signOutBtn: "Đăng xuất",
-    switchToGmailBtn: "Liên kết Gmail",
-    gmailSetupNotice:
-      "Google Client ID chưa được cấu hình — hãy bấm 'Tiếp tục không cần Gmail' để vào ngay.",
-    setupHeading: "Cài App & Bật Thông Báo Chạy Nền",
-    setupSubheading:
-      "Bật thông báo đẩy chạy nền và cài ứng dụng ngay từ đầu để điện thoại báo tức thì khi Dolly hoặc phòng @TOP-1919 lên sóng!",
-    bgPushTitle: "Thông báo LIVE chạy nền về máy",
-    bgPushDesc: "Báo ngay về điện thoại kể cả khi đã đóng trình duyệt.",
-    bgPushEnableBtn: "Bật thông báo LIVE chạy nền",
-    bgPushActiveBadge: "Đang bật Push chạy nền",
-    bgPushServerPending: "Đã cấp quyền! Thêm VAPID Keys trên Vercel để đẩy thông báo nền 24/7.",
-    installStepTitle: "Cài Web App ra màn hình chính",
-    installStepDesc: "Tương thích mọi hãng điện thoại iOS & Android.",
-    driveAutoSyncBadge: "Tự động đồng bộ Google Drive",
-    driveRefreshBtn: "Đồng bộ ngay",
-    driveRefreshing: "Đang đồng bộ...",
-  },
-
   id: {
     step1Label: "Bahasa",
     step2Label: "Masuk",
@@ -306,6 +269,9 @@ const CORE_ONBOARDING_COPY: Record<CoreLang, OnboardingCopy> = {
 
 export const ONBOARDING_COPY: Record<SupportedLang, OnboardingCopy> = {
   ...CORE_ONBOARDING_COPY,
-  ...EXTRA_ONBOARDING_COPY,
+  ...buildExtraOnboardingCopy(
+    CORE_ONBOARDING_COPY.en,
+    CORE_ONBOARDING_COPY["zh-CN"]
+  ),
 };
 
