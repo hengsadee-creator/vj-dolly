@@ -16,6 +16,10 @@ import type { DataConnection, MediaConnection } from "peerjs";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { SupportedLang } from "@/i18n/types";
 import type { LiveCallSubtitle } from "@/lib/chat-store";
+import {
+  MediaPermissionGuideCard,
+  type MediaCheckIssue,
+} from "./MediaPermissionGuideCard";
 
 interface SpeechRecognitionEventLike {
   resultIndex: number;
@@ -115,6 +119,7 @@ export function BeautyVideoCallStudio({
 
   const [cameraReady, setCameraReady] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [mediaIssue, setMediaIssue] = useState<MediaCheckIssue>(null);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [micOn, setMicOn] = useState(true);
   const [videoOn, setVideoOn] = useState(true);
@@ -220,11 +225,13 @@ export function BeautyVideoCallStudio({
       targetFacing: "user" | "environment"
     ): Promise<MediaStream | null> => {
       if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaIssue("unsupported");
         setMediaNotice(ui.callMediaBlockedErr);
         return null;
       }
 
       setMediaNotice(null);
+      setMediaIssue(null);
       let stream: MediaStream | null = null;
 
       try {
@@ -268,6 +275,7 @@ export function BeautyVideoCallStudio({
               });
               setMediaNotice(ui.callMicPermissionWarn);
             } catch {
+              setMediaIssue("denied");
               setMediaNotice(ui.callMediaBlockedErr);
               return null;
             }
@@ -922,12 +930,34 @@ export function BeautyVideoCallStudio({
           </div>
         </div>
 
-        {/* Camera / Mic Permission Notice */}
-        {mediaNotice && (
+        {/* Illustrated Camera / Mic Permission Recovery Overlay */}
+        {mediaIssue ? (
+          <div className="absolute inset-x-4 top-20 z-50 flex justify-center">
+            <div className="w-full max-w-sm">
+              <MediaPermissionGuideCard
+                issue={mediaIssue}
+                onRetry={() => {
+                  void (async () => {
+                    const stream = await acquireMedia(facingMode);
+                    if (!stream) return;
+                    localStreamRef.current = stream;
+                    bindLocalVideoElement(stream);
+                    setCameraReady(true);
+                    if (autoConnect) {
+                      hasAutoConnectedRef.current = true;
+                      void connectLiveCall(stream);
+                    }
+                  })();
+                }}
+                onDismiss={handleEndCall}
+              />
+            </div>
+          </div>
+        ) : mediaNotice ? (
           <div className="absolute inset-x-4 top-20 z-40 rounded-2xl border border-amber-400/45 bg-black/85 px-4 py-3 text-center text-xs font-medium text-amber-200 backdrop-blur-md">
             {mediaNotice}
           </div>
-        )}
+        ) : null}
 
         {/* iOS / Mobile Autoplay Audio Unmute Banner */}
         {audioBlocked && remoteConnected && (

@@ -11,8 +11,10 @@ import React, {
 } from "react";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { ExternalLink, Radio, X } from "lucide-react";
+import { ExternalLink, Radio, ShieldAlert, X } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
+import { useInAppBrowserDetector } from "@/hooks/useInAppBrowserDetector";
+import { getInAppBrowserCopy } from "@/i18n/inAppBrowserCopy";
 import { useLanguage } from "@/i18n/LanguageContext";
 import {
   ALERT_PREFS_KEY,
@@ -30,6 +32,7 @@ import { AmbientBackdrop } from "./AmbientBackdrop";
 import { FirstVisitGate } from "./FirstVisitGate";
 import { FloatingHeader } from "./FloatingHeader";
 import { Footer } from "./Footer";
+import { InAppBrowserOverlay } from "./InAppBrowserOverlay";
 import { MobileAppTabBar } from "./MobileAppTabBar";
 
 interface LiveToastState {
@@ -94,7 +97,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const isAdminRoute =
     normalizedPath === "/admin" || normalizedPath.endsWith("/admin");
   const hideBottomChrome = isChatRoute || isAdminRoute;
-  const { dict } = useLanguage();
+  const { lang, dict } = useLanguage();
+  const inApp = useInAppBrowserDetector("/call");
+  const inAppCopy = getInAppBrowserCopy(lang);
+  const [inAppOverlayOpen, setInAppOverlayOpen] = useState(false);
+  const [inAppBannerDismissed, setInAppBannerDismissed] = useState(false);
+
   const [liveStatus, setLiveStatus] =
     useState<LiveStatusResponse>(DEFAULT_LIVE_STATUS);
   const [platform] = useState<DevicePlatform>(() => detectDevicePlatform());
@@ -122,6 +130,40 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   });
 
   const prevLiveRef = useRef({ dolly: false, room: false });
+
+  // Intercept any click on "Video Call" (/call) across the entire portal when inside an In-App Browser
+  useEffect(() => {
+    const handleGlobalCallLinkClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+
+      const rawHref = anchor.getAttribute("href") ?? "";
+      const isCallLink =
+        rawHref === "/call" ||
+        rawHref === "/call/" ||
+        rawHref.startsWith("/call?") ||
+        rawHref === "/chat" ||
+        rawHref === "/chat/";
+      if (!isCallLink) return;
+
+      const fresh = inApp.recheck();
+      if (!fresh.isInAppBrowser) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (fresh.isAndroid) {
+        inApp.openInAndroidChrome("/call");
+      }
+      setInAppOverlayOpen(true);
+    };
+
+    document.addEventListener("click", handleGlobalCallLinkClick, true);
+    return () => {
+      document.removeEventListener("click", handleGlobalCallLinkClick, true);
+    };
+  }, [inApp]);
 
   const recordAppDownload = useCallback(() => {
     setAppDownloads((prev) => {
@@ -314,12 +356,65 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           deferredPrompt={deferredPrompt}
           onTriggerNativeInstall={triggerNativeInstall}
         />
+        <InAppBrowserOverlay
+          open={inAppOverlayOpen && !isChatRoute}
+          info={inApp}
+          targetPath="/call"
+          allowDismiss
+          onClose={() => setInAppOverlayOpen(false)}
+        />
         {!isChatRoute && (
           <FloatingHeader
             isLive={liveStatus.isLive}
             onOpenSettings={openSettings}
           />
         )}
+
+        {/* Non-Intrusive Top Notice when browsing Portal inside TikTok/IG/LINE/FB/Telegram WebView */}
+        {!isChatRoute &&
+          inApp.isInAppBrowser &&
+          !inAppBannerDismissed &&
+          !inAppOverlayOpen && (
+            <div
+              id="in-app-browser-top-banner"
+              className="fixed inset-x-3 top-18 z-30 flex justify-center sm:top-21 sm:px-6"
+            >
+              <div className="flex w-full max-w-3xl items-center justify-between gap-2.5 rounded-full border border-[#ff4d94]/50 bg-[#181022]/95 px-3.5 py-2 text-xs text-[#ffe2f0] shadow-[0_12px_32px_-8px_rgba(255,46,136,0.55)] backdrop-blur-xl">
+                <span className="flex min-w-0 items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#ff4d94]" />
+                  <span className="truncate font-medium">
+                    {inAppCopy.bannerText}
+                  </span>
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {inApp.isAndroid ? (
+                    <a
+                      href={inApp.chromeIntentUrl}
+                      className="rounded-full bg-[#ff4d94] px-3 py-1 text-[11px] font-bold text-white"
+                    >
+                      {inAppCopy.openInChromeBtn}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setInAppOverlayOpen(true)}
+                      className="rounded-full bg-[#ff4d94] px-3 py-1 text-[11px] font-bold text-white"
+                    >
+                      {inAppCopy.bannerCta}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Dismiss banner"
+                    onClick={() => setInAppBannerDismissed(true)}
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-[#cbb6c2] hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
         {/* Sticky Glowing 1-Tap LIVE Takeover Bar (visible on portal pages when Dolly or TOP-1919 is LIVE) */}
         <AnimatePresence>

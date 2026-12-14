@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Globe,
+  Loader2,
   PhoneIncoming,
   ShieldCheck,
   Sparkles,
@@ -13,22 +15,35 @@ import {
 } from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useAuth } from "@/context/AuthContext";
+import { useInAppBrowserDetector } from "@/hooks/useInAppBrowserDetector";
 import { LANGUAGE_OPTIONS } from "@/i18n/dictionaries";
+import { getInAppBrowserCopy } from "@/i18n/inAppBrowserCopy";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { SupportedLang } from "@/i18n/types";
 import { BeautyVideoCallStudio } from "./BeautyVideoCallStudio";
+import { InAppBrowserOverlay } from "./InAppBrowserOverlay";
+import {
+  checkPreCallMediaCompatibility,
+  MediaPermissionGuideCard,
+  type MediaCheckIssue,
+} from "./MediaPermissionGuideCard";
 
 export function DirectVideoCallLobby() {
+  const router = useRouter();
   const { user, effectiveFanId, updateProfile } = useAuth();
   const { lang, setLanguage } = useLanguage();
   const ui = getPortalUiCopy(lang);
+  const inAppCopy = getInAppBrowserCopy(lang);
+  const inApp = useInAppBrowserDetector("/call");
 
   const [nickname, setNickname] = useState(
-    () => user?.name && user.name !== "Dolly's Fan" ? user.name : ""
+    () => (user?.name && user.name !== "Dolly's Fan" ? user.name : "")
   );
   const [studioOpen, setStudioOpen] = useState(false);
   const [incomingCallFromDolly, setIncomingCallFromDolly] = useState(false);
+  const [checkingMedia, setCheckingMedia] = useState(false);
+  const [mediaIssue, setMediaIssue] = useState<MediaCheckIssue>(null);
 
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
 
@@ -68,7 +83,27 @@ export function DirectVideoCallLobby() {
       ? user.name
       : `Fan ${effectiveFanId.slice(-4).toUpperCase()}`);
 
-  const handleStartCall = () => {
+  const handleStartCall = async () => {
+    // 1. Fresh in-app browser check on click
+    const freshInApp = inApp.recheck();
+    if (freshInApp.isInAppBrowser) {
+      if (freshInApp.isAndroid) {
+        inApp.openInAndroidChrome("/call");
+      }
+      return;
+    }
+
+    // 2. Pre-call media compatibility & permission check
+    setCheckingMedia(true);
+    setMediaIssue(null);
+    const issue = await checkPreCallMediaCompatibility();
+    setCheckingMedia(false);
+
+    if (issue) {
+      setMediaIssue(issue);
+      return;
+    }
+
     if (nickname.trim()) {
       updateProfile({ name: nickname.trim() });
     }
@@ -77,6 +112,15 @@ export function DirectVideoCallLobby() {
 
   return (
     <div className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col justify-between px-4 py-5 sm:py-8">
+      {/* Full-Screen In-App Browser Blocker Overlay when landing directly on /call from TikTok/IG/LINE/FB/Telegram */}
+      <InAppBrowserOverlay
+        open={inApp.isInAppBrowser}
+        info={inApp}
+        targetPath="/call"
+        allowDismiss
+        onClose={() => router.push("/")}
+      />
+
       {/* Minimal Top Bar */}
       <div className="flex items-center justify-between gap-3">
         <Link
@@ -105,11 +149,22 @@ export function DirectVideoCallLobby() {
             </div>
             <button
               type="button"
-              onClick={handleStartCall}
+              onClick={() => void handleStartCall()}
               className="btn-dolly-primary shrink-0 rounded-full px-4 py-2 text-xs font-extrabold"
             >
               {ui.callAnswerNowBtn}
             </button>
+          </div>
+        )}
+
+        {/* Illustrated Camera/Mic Permission Recovery Card if previously denied or unsupported */}
+        {mediaIssue && (
+          <div className="mb-4">
+            <MediaPermissionGuideCard
+              issue={mediaIssue}
+              onRetry={() => void handleStartCall()}
+              onDismiss={() => setMediaIssue(null)}
+            />
           </div>
         )}
 
@@ -201,11 +256,21 @@ export function DirectVideoCallLobby() {
             <button
               id="lobby-start-video-call-btn"
               type="button"
-              onClick={handleStartCall}
-              className="btn-dolly-primary mt-2 flex w-full items-center justify-center gap-2.5 rounded-full px-6 py-4 text-base font-extrabold shadow-[0_16px_40px_-8px_rgba(255,46,136,0.85)] transition-transform active:scale-[0.98]"
+              disabled={checkingMedia}
+              onClick={() => void handleStartCall()}
+              className="btn-dolly-primary mt-2 flex w-full items-center justify-center gap-2.5 rounded-full px-6 py-4 text-base font-extrabold shadow-[0_16px_40px_-8px_rgba(255,46,136,0.85)] transition-transform active:scale-[0.98] disabled:opacity-70"
             >
-              <Video className="h-5 w-5" />
-              <span>{ui.callStartBtn}</span>
+              {checkingMedia ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>{inAppCopy.permChecking}</span>
+                </>
+              ) : (
+                <>
+                  <Video className="h-5 w-5" />
+                  <span>{ui.callStartBtn}</span>
+                </>
+              )}
             </button>
           </div>
         </div>
