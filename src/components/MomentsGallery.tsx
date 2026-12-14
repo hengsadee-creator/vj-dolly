@@ -424,6 +424,7 @@ export function MomentsGallery({
                     src={resolvedSrc}
                     alt={item.alt}
                     fill
+                    unoptimized={resolvedSrc.startsWith("/api/")}
                     sizes="(max-width: 768px) 48vw, (max-width: 1200px) 42vw, 560px"
                     className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.045]"
                     style={{ objectPosition: item.focalPoint }}

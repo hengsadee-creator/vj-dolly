@@ -193,6 +193,7 @@ export function LightboxModal({
                   src={activeItem.src}
                   alt={activeItem.alt}
                   fill
+                  unoptimized={activeItem.src.startsWith("/api/")}
                   sizes="(max-width: 768px) 94vw, 640px"
                   className="object-contain select-none"
                   draggable={false}

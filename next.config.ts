@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
     : {}),
   images: {
     unoptimized: isStaticExport,
+    localPatterns: [
+      {
+        pathname: "/**",
+      },
+    ],
     remotePatterns: [
       {
         protocol: "https",
