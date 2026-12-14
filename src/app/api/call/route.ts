@@ -65,6 +65,8 @@ export async function POST(req: NextRequest) {
       callRoomId?: string;
       speaker?: "fan" | "dolly";
       text?: string;
+      preTranslatedText?: string;
+      subtitleId?: string;
       sourceLang?: SupportedLang;
       targetLang?: SupportedLang;
     };
@@ -109,7 +111,7 @@ export async function POST(req: NextRequest) {
       baseThread.fan.avatar = body.fanAvatar;
     }
 
-    // 1. Ephemeral 1-on-1 Live Subtitle Translation (STRICTLY in-memory per callRoomId, NEVER saved to DB!)
+    // 1. Ephemeral 1-on-1 Live Subtitle Sync (100% Free, Zero API Keys, NEVER saved to DB!)
     if (body.action === "subtitle" && body.text?.trim()) {
       const speaker = body.speaker === "dolly" ? "dolly" : "fan";
       const sourceLang: SupportedLang =
@@ -127,10 +129,15 @@ export async function POST(req: NextRequest) {
             baseThread.callSession?.callId) || crypto.randomUUID();
 
       const cleanText = body.text.trim().slice(0, 400);
+      const clientPreTranslated = body.preTranslatedText?.trim().slice(0, 400);
 
-      // Thai-to-Thai (or same-language) bypass
+      // Use client-side free Google MT result when provided; otherwise zero-key server MT fallback
       let translatedText = cleanText;
-      if (sourceLang !== targetLang) {
+      if (sourceLang === targetLang) {
+        translatedText = cleanText;
+      } else if (clientPreTranslated) {
+        translatedText = clientPreTranslated;
+      } else {
         const tr = await translateText({
           text: cleanText,
           sourceLang,
@@ -139,8 +146,13 @@ export async function POST(req: NextRequest) {
         translatedText = tr.translatedText || cleanText;
       }
 
+      const safeSubId =
+        body.subtitleId && /^[a-zA-Z0-9_-]{6,48}$/.test(body.subtitleId)
+          ? body.subtitleId
+          : `sub_${crypto.randomBytes(5).toString("hex")}`;
+
       const sub: LiveCallSubtitle = {
-        id: `sub_${crypto.randomBytes(5).toString("hex")}`,
+        id: safeSubId,
         callRoomId: roomId,
         speaker,
         originalText: cleanText,

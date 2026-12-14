@@ -7,7 +7,6 @@ import {
   Mic,
   MicOff,
   PhoneOff,
-  Send,
   ShieldCheck,
   SwitchCamera,
   Video,
@@ -19,6 +18,8 @@ import type { DataConnection, MediaConnection } from "peerjs";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { SupportedLang } from "@/i18n/types";
 import type { LiveCallSubtitle } from "@/lib/chat-store";
+import { translateFreeClientSide } from "@/lib/free-client-translate";
+import { startWebRtcPcmVad } from "@/lib/webrtc-pcm-vad";
 import {
   MediaPermissionGuideCard,
   type MediaCheckIssue,
@@ -46,23 +47,6 @@ const ICE_SERVERS: RTCIceServer[] = [
   },
 ];
 
-const VAD_VOICE_THRESHOLD = 0.014;
-const AUDIO_CHUNK_MS = 2700;
-
-function pickSupportedAudioMime(): string {
-  if (typeof MediaRecorder === "undefined") return "";
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/ogg;codecs=opus",
-  ];
-  for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
-  }
-  return "";
-}
-
 interface BeautyVideoCallStudioProps {
   open: boolean;
   role: "fan" | "dolly";
@@ -86,6 +70,7 @@ export function BeautyVideoCallStudio({
 }: BeautyVideoCallStudioProps) {
   const uiLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const ui = getPortalUiCopy(uiLang);
+  const isThaiUi = role === "dolly" || fanLang === "th";
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
@@ -94,6 +79,7 @@ export function BeautyVideoCallStudio({
   const peerRef = useRef<Peer | null>(null);
   const mediaCallRef = useRef<MediaConnection | null>(null);
   const dataConnRef = useRef<DataConnection | null>(null);
+  const whisperWorkerRef = useRef<Worker | null>(null);
   const activeCallRoomIdRef = useRef<string | null>(null);
   const hasAutoConnectedRef = useRef(false);
   const endedTransitionRef = useRef(false);
@@ -116,12 +102,14 @@ export function BeautyVideoCallStudio({
   const [callSeconds, setCallSeconds] = useState(0);
   const [autoExitSeconds, setAutoExitSeconds] = useState(2);
 
-  // Strictly Ephemeral In-Memory Subtitles (NEVER saved to localStorage or DB!)
+  // Strictly Ephemeral In-Memory Subtitles + Client-Side Whisper Engine Status (100% Free, Zero API Keys)
   const [subtitles, setSubtitles] = useState<LiveCallSubtitle[]>([]);
+  const [engineStatus, setEngineStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [engineProgress, setEngineProgress] = useState(0);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [isTranslating, setIsTranslating] = useState(false);
-  const [sttNeedsKey, setSttNeedsKey] = useState(false);
-  const [manualCaption, setManualCaption] = useState("");
 
   const speakerLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const targetLang: SupportedLang = role === "dolly" ? fanLang : "th";
@@ -135,6 +123,11 @@ export function BeautyVideoCallStudio({
     setSubtitles([]);
     setIsVoiceActive(false);
     setIsTranslating(false);
+    try {
+      whisperWorkerRef.current?.postMessage({ type: "reset" });
+    } catch {
+      // Ignore
+    }
   }, []);
 
   // Full Hardware & Video Element Cleanup (Eliminates Black Screen & Frozen Frames!)
@@ -340,7 +333,7 @@ export function BeautyVideoCallStudio({
     }
   }, [swapPip, remoteConnected, callState, bindLocalVideoElement]);
 
-  // Acquire Portrait 9:16 Camera + Microphone ONCE (shared cleanly by WebRTC + MediaRecorder)
+  // Acquire Portrait 9:16 Camera + Microphone ONCE (shared cleanly by WebRTC + Web Audio PCM tap)
   const acquireMedia = useCallback(
     async (
       targetFacing: "user" | "environment"
@@ -421,6 +414,165 @@ export function BeautyVideoCallStudio({
     },
     [ui.callMediaBlockedErr, ui.callMicPermissionWarn]
   );
+
+  // Translate transcribed speech via 100% Free Client-Side Google Neural MT (~100ms, Zero API Keys)
+  // & broadcast immediately over PeerJS DataChannel + ephemeral room channel!
+  const dispatchTranscribedSpeech = useCallback(
+    async (spokenText: string) => {
+      const clean = spokenText.trim();
+      if (!clean || endedTransitionRef.current) return;
+      setIsTranslating(true);
+
+      try {
+        // 1. Free Client-Side Google Neural MT (`clients5.google.com/translate_a/t?client=dict-chrome-ex`)
+        const clientTranslated = await translateFreeClientSide({
+          text: clean,
+          sourceLang: speakerLang,
+          targetLang,
+        });
+
+        const roomId = activeCallRoomIdRef.current ?? undefined;
+        const instantSub: LiveCallSubtitle = {
+          id: `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+          callRoomId: roomId,
+          speaker: role,
+          originalText: clean,
+          translatedText: clientTranslated || clean,
+          sourceLang: speakerLang,
+          targetLang,
+          createdAt: new Date().toISOString(),
+        };
+
+        // 2. Render immediately & broadcast P2P (<50ms) when client translation succeeded
+        if (clientTranslated) {
+          mergeSubtitles([instantSub]);
+          if (dataConnRef.current?.open) {
+            dataConnRef.current.send({
+              type: "subtitle",
+              callRoomId: roomId,
+              subtitle: instantSub,
+            });
+          }
+        }
+
+        // 3. Mirror ephemerally in room channel (and use zero-key server MT fallback if client CORS blocked)
+        const res = await fetch(`${apiBase}/api/call`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+          },
+          body: JSON.stringify({
+            action: "subtitle",
+            fanId,
+            fanLang,
+            callRoomId: roomId,
+            speaker: role,
+            text: clean,
+            sourceLang: speakerLang,
+            targetLang,
+            preTranslatedText: clientTranslated || undefined,
+            subtitleId: instantSub.id,
+          }),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            callRoomId?: string;
+            subtitle?: LiveCallSubtitle;
+          };
+          if (data.callRoomId && !activeCallRoomIdRef.current) {
+            activeCallRoomIdRef.current = data.callRoomId;
+          }
+          if (data.subtitle) {
+            mergeSubtitles([data.subtitle]);
+            if (!clientTranslated && dataConnRef.current?.open) {
+              dataConnRef.current.send({
+                type: "subtitle",
+                callRoomId: activeCallRoomIdRef.current ?? data.callRoomId,
+                subtitle: data.subtitle,
+              });
+            }
+          }
+        }
+      } catch {
+        // Transient network hiccup ignored cleanly
+      } finally {
+        setIsTranslating(false);
+      }
+    },
+    [
+      adminPin,
+      apiBase,
+      fanId,
+      fanLang,
+      mergeSubtitles,
+      role,
+      speakerLang,
+      targetLang,
+    ]
+  );
+
+  // Boot Dedicated Client-Side Whisper Web Worker (100% Free WASM, Zero API Keys, Zero UI Lag)
+  useEffect(() => {
+    if (!open || callState === "ended" || typeof Worker === "undefined") {
+      return;
+    }
+
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker("/workers/whisper-worker.mjs", { type: "module" });
+      whisperWorkerRef.current = worker;
+
+      worker.onmessage = (event: MessageEvent) => {
+        const msg = event.data as {
+          type?: string;
+          status?: "loading" | "ready" | "error";
+          progress?: number;
+          text?: string;
+        };
+
+        if (msg.type === "status") {
+          if (msg.status === "loading") {
+            setEngineStatus("loading");
+            if (typeof msg.progress === "number") {
+              setEngineProgress(msg.progress);
+            }
+          } else if (msg.status === "ready") {
+            setEngineStatus("ready");
+            setEngineProgress(100);
+          } else if (msg.status === "error") {
+            setEngineStatus("error");
+          }
+        } else if (msg.type === "transcript" && msg.text?.trim()) {
+          void dispatchTranscribedSpeech(msg.text);
+        }
+      };
+
+      worker.onerror = () => {
+        setEngineStatus("error");
+      };
+
+      // Begin downloading / warming up cached Whisper Tiny immediately
+      worker.postMessage({ type: "warmup" });
+    } catch {
+      const errTimer = window.setTimeout(() => setEngineStatus("error"), 0);
+      return () => window.clearTimeout(errTimer);
+    }
+
+    return () => {
+      if (worker) {
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore
+        }
+      }
+      if (whisperWorkerRef.current === worker) {
+        whisperWorkerRef.current = null;
+      }
+    };
+  }, [callState, dispatchTranscribedSpeech, open]);
 
   // Attach P2P DataChannel for instant <50ms bi-directional room-scoped subtitles & hangup sync
   const attachDataConnection = useCallback(
@@ -666,263 +818,37 @@ export function BeautyVideoCallStudio({
     wipeCaptions,
   ]);
 
-  // Upload a voiced WebRTC MediaRecorder audio chunk directly to /api/transcribe-translate
-  // (Zero Android SpeechRecognition hardware mic conflict!)
-  const uploadAudioChunkForTranslation = useCallback(
-    async (blob: Blob) => {
-      if (blob.size < 600 || endedTransitionRef.current) return;
-      setIsTranslating(true);
-
-      try {
-        const form = new FormData();
-        form.append("audio", blob, "voice-chunk.webm");
-        form.append("fanId", fanId);
-        form.append("speaker", role);
-        form.append("sourceLang", speakerLang);
-        form.append("targetLang", targetLang);
-        if (activeCallRoomIdRef.current) {
-          form.append("callRoomId", activeCallRoomIdRef.current);
-        }
-
-        const res = await fetch(`${apiBase}/api/transcribe-translate`, {
-          method: "POST",
-          headers: adminPin ? { "x-dolly-admin-pin": adminPin } : undefined,
-          body: form,
-        });
-
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          needsApiKey?: boolean;
-          callRoomId?: string;
-          subtitle?: LiveCallSubtitle | null;
-          subtitles?: LiveCallSubtitle[];
-        };
-
-        if (data.needsApiKey) {
-          setSttNeedsKey(true);
-          return;
-        }
-
-        if (data.callRoomId && !activeCallRoomIdRef.current) {
-          activeCallRoomIdRef.current = data.callRoomId;
-        }
-        if (data.subtitle) {
-          mergeSubtitles([data.subtitle]);
-          if (dataConnRef.current?.open) {
-            dataConnRef.current.send({
-              type: "subtitle",
-              callRoomId: activeCallRoomIdRef.current ?? data.callRoomId,
-              subtitle: data.subtitle,
-            });
-          }
-        }
-        if (data.subtitles) mergeSubtitles(data.subtitles);
-      } catch {
-        // Transient upload error ignored cleanly
-      } finally {
-        setIsTranslating(false);
-      }
-    },
-    [
-      adminPin,
-      apiBase,
-      fanId,
-      mergeSubtitles,
-      role,
-      speakerLang,
-      targetLang,
-    ]
-  );
-
-  // Manual text fallback caption publisher (used ONLY if server STT key isn't configured yet)
-  const publishManualCaption = useCallback(
-    async (text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      setIsTranslating(true);
-      try {
-        const res = await fetch(`${apiBase}/api/call`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
-          },
-          body: JSON.stringify({
-            action: "subtitle",
-            fanId,
-            fanLang,
-            callRoomId: activeCallRoomIdRef.current ?? undefined,
-            speaker: role,
-            text: clean,
-            sourceLang: speakerLang,
-            targetLang,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            callRoomId?: string;
-            subtitle?: LiveCallSubtitle;
-          };
-          if (data.subtitle) {
-            mergeSubtitles([data.subtitle]);
-            if (dataConnRef.current?.open) {
-              dataConnRef.current.send({
-                type: "subtitle",
-                callRoomId: activeCallRoomIdRef.current ?? data.callRoomId,
-                subtitle: data.subtitle,
-              });
-            }
-          }
-        }
-      } finally {
-        setIsTranslating(false);
-      }
-    },
-    [
-      adminPin,
-      apiBase,
-      fanId,
-      fanLang,
-      mergeSubtitles,
-      role,
-      speakerLang,
-      targetLang,
-    ]
-  );
-
-  // ZERO-CONFLICT WEBRTC STREAM AUDIO CAPTURE (MediaRecorder + Web Audio VAD)
-  // Reads directly from existing localStream audio tracks — NEVER opens window.SpeechRecognition!
-  const isAudioCaptureActive =
-    open &&
-    cameraReady &&
-    micOn &&
-    !sttNeedsKey &&
-    callState !== "ended";
+  // ZERO-MIC-CONFLICT WEBRTC AUDIO TAP -> 16kHz MONO PCM + VAD -> CLIENT-SIDE WHISPER WORKER
+  // Reads raw PCM samples directly from the already-active WebRTC stream in memory (0.8s silence flush, 3.5s cap).
+  const isPcmTapActive = open && cameraReady && micOn && callState !== "ended";
 
   useEffect(() => {
-    if (!isAudioCaptureActive) return;
-
+    if (!isPcmTapActive) return;
     const stream = localStreamRef.current;
-    const audioTracks = stream?.getAudioTracks() ?? [];
-    if (!audioTracks.length || typeof MediaRecorder === "undefined") {
-      return;
-    }
+    if (!stream || stream.getAudioTracks().length === 0) return;
 
-    let stopped = false;
-    const audioOnlyStream = new MediaStream(audioTracks);
-    const mimeType = pickSupportedAudioMime();
-
-    // Web Audio API Voice Activity Detector (RMS energy) so silence chunks are never uploaded!
-    let audioCtx: AudioContext | null = null;
-    let vadInterval: number | null = null;
-    let peakRmsInWindow = 0;
-
-    try {
-      const AudioCtxCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (AudioCtxCtor) {
-        audioCtx = new AudioCtxCtor();
-        const source = audioCtx.createMediaStreamSource(audioOnlyStream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        const timeDomain = new Float32Array(analyser.fftSize);
-
-        vadInterval = window.setInterval(() => {
-          if (stopped) return;
-          analyser.getFloatTimeDomainData(timeDomain);
-          let sumSq = 0;
-          for (let i = 0; i < timeDomain.length; i += 1) {
-            sumSq += timeDomain[i] * timeDomain[i];
-          }
-          const rms = Math.sqrt(sumSq / timeDomain.length);
-          if (rms > peakRmsInWindow) peakRmsInWindow = rms;
-          setIsVoiceActive(rms > VAD_VOICE_THRESHOLD);
-        }, 120);
-      }
-    } catch {
-      // If AudioContext unavailable, allow recording chunks directly
-      peakRmsInWindow = VAD_VOICE_THRESHOLD + 0.05;
-    }
-
-    let recorder: MediaRecorder | null = null;
-    let cycleTimer: number | null = null;
-
-    const startChunkCycle = () => {
-      if (stopped) return;
-      const chunks: BlobPart[] = [];
-      peakRmsInWindow = 0;
-
-      try {
-        recorder = mimeType
-          ? new MediaRecorder(audioOnlyStream, {
-              mimeType,
-              audioBitsPerSecond: 32000,
-            })
-          : new MediaRecorder(audioOnlyStream);
-      } catch {
-        return;
-      }
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-      };
-
-      recorder.onstop = () => {
-        const hadVoice = peakRmsInWindow >= VAD_VOICE_THRESHOLD;
-        if (!stopped && hadVoice && chunks.length > 0) {
-          const blob = new Blob(chunks, {
-            type: mimeType || "audio/webm",
-          });
-          void uploadAudioChunkForTranslation(blob);
-        }
-        if (!stopped) {
-          startChunkCycle();
-        }
-      };
-
-      try {
-        recorder.start();
-      } catch {
-        return;
-      }
-
-      cycleTimer = window.setTimeout(() => {
-        if (recorder && recorder.state === "recording") {
-          try {
-            recorder.stop();
-          } catch {
-            // Ignore
-          }
-        }
-      }, AUDIO_CHUNK_MS);
-    };
-
-    startChunkCycle();
+    const handle = startWebRtcPcmVad({
+      stream,
+      onVoiceActivityChange: (active) => setIsVoiceActive(active),
+      onSpeechSegment: (pcm16k) => {
+        const worker = whisperWorkerRef.current;
+        if (!worker || endedTransitionRef.current) return;
+        worker.postMessage(
+          {
+            type: "transcribe",
+            requestId: Date.now(),
+            audio: pcm16k,
+            language: speakerLang,
+          },
+          [pcm16k.buffer]
+        );
+      },
+    });
 
     return () => {
-      stopped = true;
-      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-      if (vadInterval !== null) window.clearInterval(vadInterval);
-      if (recorder && recorder.state === "recording") {
-        try {
-          recorder.stop();
-        } catch {
-          // Ignore
-        }
-      }
-      if (audioCtx) {
-        void audioCtx.close().catch(() => {});
-      }
-      setIsVoiceActive(false);
+      handle.stop();
     };
-  }, [
-    isAudioCaptureActive,
-    streamVersion,
-    uploadAudioChunkForTranslation,
-  ]);
+  }, [isPcmTapActive, speakerLang, streamVersion]);
 
   // Room-Scoped Ephemeral Backup Polling every 1.2s + Remote Hangup Detection
   useEffect(() => {
@@ -1036,19 +962,10 @@ export function BeautyVideoCallStudio({
       .catch(() => {});
   };
 
-  const handleManualSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualCaption.trim()) return;
-    const text = manualCaption;
-    setManualCaption("");
-    await publishManualCaption(text);
-  };
-
   if (!open) return null;
 
   // CLEAN "CALL ENDED" SUMMARY CARD (Replaces dark video screen immediately on hangup/remote disconnect!)
   if (callState === "ended") {
-    const isThaiUi = role === "dolly" || fanLang === "th";
     const backBtnLabel =
       role === "dolly"
         ? "กลับหน้า Dolly VJ Studio"
@@ -1123,6 +1040,15 @@ export function BeautyVideoCallStudio({
 
   const isLocalMain = !remoteConnected || swapPip;
   const visibleCaptions = subtitles.slice(-3);
+
+  const enginePillLabel =
+    engineStatus === "loading"
+      ? isThaiUi
+        ? `กำลังเตรียมระบบแปลเสียง...${engineProgress > 5 ? ` ${engineProgress}%` : ""}`
+        : `Loading voice engine...${engineProgress > 5 ? ` ${engineProgress}%` : ""}`
+      : isThaiUi
+        ? "แปลเสียงอัตโนมัติ"
+        : "Auto-Translating...";
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#060508]">
@@ -1247,34 +1173,33 @@ export function BeautyVideoCallStudio({
           </div>
         )}
 
-        {/* Bottom Dock: Live 2-Way Ephemeral Subtitles + Clean 4-Button Native Controls */}
+        {/* Bottom Dock: Live 2-Way Auto-Translated Subtitles + Clean 4-Button Native Controls (ZERO Manual Typing Box!) */}
         <div
           className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-3 px-4 pt-2"
           style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
         >
-          {/* Floating Two-Way Translation Status & Captions Box */}
+          {/* Floating Two-Way Auto-Translation Status & Captions Box */}
           <div className="mx-auto w-full max-w-md space-y-2">
-            {/* Live Translating / Listening Status Pill */}
+            {/* Subtle Clean Auto-Translation Status Pill */}
             <div className="flex items-center justify-center">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[11px] font-semibold text-white/90 backdrop-blur-md">
+              <div
+                id="auto-translate-status-pill"
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[11px] font-semibold text-white/90 backdrop-blur-md"
+              >
                 <span
                   className={`h-2 w-2 rounded-full ${
                     isTranslating
                       ? "animate-ping bg-[#ff4d94]"
-                      : isVoiceActive
-                        ? "animate-pulse bg-emerald-400"
-                        : micOn
-                          ? "bg-emerald-400/70"
-                          : "bg-white/40"
+                      : engineStatus === "loading"
+                        ? "animate-pulse bg-amber-300"
+                        : isVoiceActive
+                          ? "animate-pulse bg-emerald-400"
+                          : micOn
+                            ? "bg-emerald-400"
+                            : "bg-white/40"
                   }`}
                 />
-                <span>
-                  {isTranslating
-                    ? ui.callTranslating
-                    : micOn && !sttNeedsKey
-                      ? ui.callListening
-                      : ui.callLiveSubtitlesReady}
-                </span>
+                <span>{enginePillLabel}</span>
               </div>
             </div>
 
@@ -1328,29 +1253,6 @@ export function BeautyVideoCallStudio({
                   );
                 })}
               </div>
-            )}
-
-            {/* Compact fallback caption bar shown ONLY if server STT key isn't configured yet */}
-            {sttNeedsKey && (
-              <form
-                onSubmit={(e) => void handleManualSend(e)}
-                className="flex items-center gap-2 rounded-full border border-white/15 bg-black/65 px-3 py-1.5 backdrop-blur-md"
-              >
-                <input
-                  type="text"
-                  value={manualCaption}
-                  onChange={(e) => setManualCaption(e.target.value)}
-                  placeholder={ui.callTypeCaptionPlaceholder}
-                  className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder-white/55 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  aria-label="Send caption"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ff4d94] text-white"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </button>
-              </form>
             )}
           </div>
 
