@@ -39,6 +39,7 @@ export async function GET(req: NextRequest) {
     manualDollyLive: Boolean(settings.manualDollyLive),
     manualRoomLive: Boolean(settings.manualRoomLive),
     callAvailability: settings.callAvailability ?? "online",
+    muteAdminTelegramAlerts: Boolean(settings.muteAdminTelegramAlerts),
     announcement: settings.announcement ?? "",
     updatedAt: settings.updatedAt,
     pushSubscribers: pushSubs.length,
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
       manualDollyLive?: boolean;
       manualRoomLive?: boolean;
       callAvailability?: CallAvailabilityMode;
+      muteAdminTelegramAlerts?: boolean;
       announcement?: string;
       broadcastChannel?: "dolly" | "room";
       customBroadcast?: {
@@ -122,6 +124,7 @@ export async function POST(req: NextRequest) {
       manualDollyLive: body.manualDollyLive,
       manualRoomLive: body.manualRoomLive,
       callAvailability: body.callAvailability,
+      muteAdminTelegramAlerts: body.muteAdminTelegramAlerts,
       announcement: announcementToSave,
     });
 
@@ -133,6 +136,7 @@ export async function POST(req: NextRequest) {
       manualDollyLive: Boolean(updated.manualDollyLive),
       manualRoomLive: Boolean(updated.manualRoomLive),
       callAvailability: updated.callAvailability ?? "online",
+      muteAdminTelegramAlerts: Boolean(updated.muteAdminTelegramAlerts),
       announcement: updated.announcement ?? "",
       pinChanged: Boolean(body.newPin && body.newPin.trim().length >= 4),
       broadcastResult,

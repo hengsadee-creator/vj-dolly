@@ -348,7 +348,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     <PortalContext.Provider value={value}>
       <div className="relative min-h-dvh">
         <AmbientBackdrop />
-        {!isVjAppRoute && (
+        {!isVjAppRoute && !isChatRoute && (
           <FirstVisitGate
             key={settingsModal.open ? `open-${settingsModal.step}` : "auto"}
             externalOpen={settingsModal.open}

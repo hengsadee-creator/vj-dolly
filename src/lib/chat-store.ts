@@ -65,6 +65,7 @@ export interface DollyPortalAdminSettings {
   manualDollyLive?: boolean;
   manualRoomLive?: boolean;
   callAvailability?: CallAvailabilityMode;
+  muteAdminTelegramAlerts?: boolean;
   announcement?: string;
   updatedAt: string;
 }
@@ -99,6 +100,7 @@ export async function getAdminSettings(): Promise<DollyPortalAdminSettings> {
     manualDollyLive: false,
     manualRoomLive: false,
     callAvailability: "online",
+    muteAdminTelegramAlerts: false,
     updatedAt: new Date().toISOString(),
   });
 
@@ -109,6 +111,7 @@ export async function getAdminSettings(): Promise<DollyPortalAdminSettings> {
     manualRoomLive:
       stored.manualRoomLive ?? stored.liveOverride === "live_room",
     callAvailability: stored.callAvailability ?? "online",
+    muteAdminTelegramAlerts: Boolean(stored.muteAdminTelegramAlerts),
   };
 }
 
@@ -121,6 +124,7 @@ export async function updateAdminSettings(
       | "manualDollyLive"
       | "manualRoomLive"
       | "callAvailability"
+      | "muteAdminTelegramAlerts"
       | "announcement"
     >
   >
@@ -140,6 +144,9 @@ export async function updateAdminSettings(
       : {}),
     ...(patch.callAvailability
       ? { callAvailability: patch.callAvailability }
+      : {}),
+    ...(typeof patch.muteAdminTelegramAlerts === "boolean"
+      ? { muteAdminTelegramAlerts: patch.muteAdminTelegramAlerts }
       : {}),
     ...(patch.announcement !== undefined
       ? { announcement: patch.announcement.slice(0, 180) }

@@ -3,9 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupportedLang } from "@/i18n/types";
 import {
   clearCallSubtitles,
+  getAdminSettings,
   getPrivateThread,
+  listAllThreadsForDollyAdmin,
   savePrivateThread,
   verifyAdminPin,
+  type CallAvailabilityMode,
   type LiveCallSubtitle,
   type PrivateFanThread,
 } from "@/lib/chat-store";
@@ -22,6 +25,66 @@ import { sendFanPersonalPush } from "@/lib/web-push";
 export const dynamic = "force-dynamic";
 
 const SAFE_FAN_ID = /^[a-zA-Z0-9:_-]{4,80}$/;
+const ACTIVE_CALL_STALE_MS = 30 * 60 * 1000;
+const RINGING_QUEUE_STALE_MS = 15 * 60 * 1000;
+
+interface QueueStatusSnapshot {
+  dollyBusy: boolean;
+  dollyOnAnotherCall: boolean;
+  callAvailability: CallAvailabilityMode;
+  queuePosition: number;
+  waitingCount: number;
+  muteAdminTelegramAlerts: boolean;
+}
+
+async function computeQueueStatus(
+  targetFanId: string
+): Promise<QueueStatusSnapshot> {
+  const [threads, settings] = await Promise.all([
+    listAllThreadsForDollyAdmin(),
+    getAdminSettings(),
+  ]);
+  const nowMs = Date.now();
+
+  const activeOther = threads.some((t) => {
+    if (t.fan.fanId === targetFanId) return false;
+    if (t.callSession?.status !== "active") return false;
+    const updatedMs = Date.parse(t.callSession.updatedAt || t.lastActivityAt);
+    return Number.isFinite(updatedMs)
+      ? nowMs - updatedMs < ACTIVE_CALL_STALE_MS
+      : true;
+  });
+
+  const ringingCallers = threads
+    .filter((t) => {
+      if (t.callSession?.status !== "ringing") return false;
+      if (t.callSession.initiatedBy === "dolly") return false;
+      const updatedMs = Date.parse(
+        t.callSession.updatedAt || t.callSession.startedAt || t.lastActivityAt
+      );
+      return Number.isFinite(updatedMs)
+        ? nowMs - updatedMs < RINGING_QUEUE_STALE_MS
+        : true;
+    })
+    .sort((a, b) =>
+      (a.callSession?.startedAt || a.lastActivityAt).localeCompare(
+        b.callSession?.startedAt || b.lastActivityAt
+      )
+    );
+
+  const myIndex = ringingCallers.findIndex((t) => t.fan.fanId === targetFanId);
+  const callAvailability: CallAvailabilityMode =
+    settings.callAvailability ?? "online";
+
+  return {
+    dollyBusy: activeOther || callAvailability === "busy",
+    dollyOnAnotherCall: activeOther,
+    callAvailability,
+    queuePosition: myIndex >= 0 ? myIndex + 1 : 0,
+    waitingCount: ringingCallers.length,
+    muteAdminTelegramAlerts: Boolean(settings.muteAdminTelegramAlerts),
+  };
+}
 
 export async function GET(req: NextRequest) {
   const fanId = req.nextUrl.searchParams.get("fanId")?.trim() ?? "";
@@ -32,7 +95,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid fanId" }, { status: 400 });
   }
 
-  const thread = await getPrivateThread(fanId);
+  const [thread, queue] = await Promise.all([
+    getPrivateThread(fanId),
+    computeQueueStatus(fanId),
+  ]);
   const sess = thread?.callSession ?? null;
   const activeRoomId = sess?.callRoomId ?? sess?.callId;
 
@@ -49,13 +115,25 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     callSession: sess,
     subtitles: canReadCaptions ? readEphemeralSubtitles(activeRoomId) : [],
+    dollyBusy: queue.dollyBusy,
+    dollyOnAnotherCall: queue.dollyOnAnotherCall,
+    callAvailability: queue.callAvailability,
+    queuePosition: queue.queuePosition,
+    waitingCount: queue.waitingCount,
   });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as {
-      action?: "request" | "accept" | "subtitle" | "end" | "clear";
+      action?:
+        | "request"
+        | "accept"
+        | "heartbeat"
+        | "decline"
+        | "subtitle"
+        | "end"
+        | "clear";
       fanId?: string;
       fanName?: string;
       fanAvatar?: string;
@@ -77,7 +155,10 @@ export async function POST(req: NextRequest) {
     }
 
     const adminPin = req.headers.get("x-dolly-admin-pin");
-    const isAdminAction = body.speaker === "dolly" || body.action === "clear";
+    const isAdminAction =
+      body.speaker === "dolly" ||
+      body.action === "clear" ||
+      body.action === "decline";
     if (isAdminAction && !(await verifyAdminPin(adminPin))) {
       return NextResponse.json({ error: "Admin PIN required" }, { status: 401 });
     }
@@ -171,7 +252,43 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Request outgoing call -> Generate unique single-use UUID v4 callRoomId & wipe any old room!
+    // 2. Keep-alive Heartbeat for continuous waiting queue & active 1-on-1 calls
+    if (body.action === "heartbeat") {
+      const sess = baseThread.callSession;
+      const roomMatches =
+        !body.callRoomId ||
+        !sess?.callRoomId ||
+        sess.callRoomId === body.callRoomId ||
+        sess.callId === body.callRoomId;
+
+      if (
+        sess &&
+        (sess.status === "ringing" || sess.status === "active") &&
+        roomMatches
+      ) {
+        baseThread.callSession = {
+          ...sess,
+          ...(body.peerId?.trim() && sess.status === "ringing"
+            ? { callerPeerId: body.peerId.trim().slice(0, 120) }
+            : {}),
+          updatedAt: now,
+        };
+        await savePrivateThread(baseThread);
+      }
+
+      const queue = await computeQueueStatus(fanId);
+      return NextResponse.json({
+        ok: true,
+        callSession: baseThread.callSession ?? null,
+        dollyBusy: queue.dollyBusy,
+        dollyOnAnotherCall: queue.dollyOnAnotherCall,
+        callAvailability: queue.callAvailability,
+        queuePosition: queue.queuePosition,
+        waitingCount: queue.waitingCount,
+      });
+    }
+
+    // 3. Request outgoing call -> Generate unique single-use UUID v4 callRoomId & wipe any old room!
     if (body.action === "request") {
       const previousRoomId =
         baseThread.callSession?.callRoomId ?? baseThread.callSession?.callId;
@@ -200,6 +317,8 @@ export async function POST(req: NextRequest) {
         clearCallSubtitles(fanId),
       ]);
 
+      const queue = await computeQueueStatus(fanId);
+
       const siteUrl =
         process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "") ||
         "https://vj-dolly.vercel.app";
@@ -221,10 +340,17 @@ export async function POST(req: NextRequest) {
             buttonLabel: "📹 Answer Video Call",
           }),
         ]);
-      } else {
+      } else if (
+        !queue.muteAdminTelegramAlerts &&
+        queue.callAvailability !== "offline"
+      ) {
+        const queueNote =
+          queue.waitingCount > 1
+            ? ` (คิวรอสายตอนนี้ ${queue.waitingCount} คน)`
+            : "";
         await notifyTelegramAdmins({
-          title: `📹 ${baseThread.fan.name} (${baseThread.fan.lang.toUpperCase()}) กำลังวิดีโอคอลหาดอลลี่!`,
-          body: "แตะปุ่มด้านล่างเพื่อเปิดแอป Dolly VJ Studio รับสายวิดีโอคอลสดพร้อมแปลไทยทันที",
+          title: `📹 ${baseThread.fan.name} (${baseThread.fan.lang.toUpperCase()}) กำลังวิดีโอคอลหาดอลลี่!${queueNote}`,
+          body: "แตะปุ่มด้านล่างเพื่อเปิดแอป Dolly VJ Studio เลือกรับสายวิดีโอคอลสดพร้อมแปลไทยทันที",
           url: `${siteUrl}/vj-app`,
           buttonLabel: "📹 เปิด Dolly VJ Studio รับสาย",
         }).catch(() => {});
@@ -234,10 +360,15 @@ export async function POST(req: NextRequest) {
         ok: true,
         callRoomId,
         callSession: baseThread.callSession,
+        dollyBusy: queue.dollyBusy,
+        dollyOnAnotherCall: queue.dollyOnAnotherCall,
+        callAvailability: queue.callAvailability,
+        queuePosition: queue.queuePosition,
+        waitingCount: queue.waitingCount,
       });
     }
 
-    // 3. Accept incoming call -> binds callee to exact unique callRoomId
+    // 4. Accept incoming call -> binds callee to exact unique callRoomId
     if (body.action === "accept" && baseThread.callSession) {
       const roomId =
         baseThread.callSession.callRoomId ??
@@ -261,8 +392,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4. End call -> Immediately wipe ALL ephemeral room subtitles so zero history leaks!
-    if (body.action === "end" && baseThread.callSession) {
+    // 5. End or Decline call -> Immediately wipe ALL ephemeral room subtitles so zero history leaks!
+    if (
+      (body.action === "end" || body.action === "decline") &&
+      baseThread.callSession
+    ) {
       const roomId =
         baseThread.callSession.callRoomId ?? baseThread.callSession.callId;
       wipeEphemeralRoom(roomId);
@@ -281,7 +415,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, callSession: baseThread.callSession });
     }
 
-    // 5. Clear call session from queue (Admin only)
+    // 6. Clear call session from queue (Admin only)
     if (body.action === "clear") {
       const roomId =
         baseThread.callSession?.callRoomId ?? baseThread.callSession?.callId;

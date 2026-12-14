@@ -5,8 +5,10 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   Bell,
+  BellOff,
   BellRing,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   Loader2,
@@ -15,12 +17,14 @@ import {
   PhoneIncoming,
   Radio,
   RefreshCw,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
   Video,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { PROFILE_CONFIG, withBasePath } from "@/config/profile";
 import { LANGUAGE_OPTIONS } from "@/i18n/dictionaries";
@@ -32,9 +36,16 @@ import {
   isStandalonePwa,
   type BeforeInstallPromptEvent,
 } from "@/lib/pwa";
+import {
+  BEAUTY_PRESETS,
+  loadSavedBeautySettings,
+  saveBeautySettings,
+  type BeautyFilterSettings,
+} from "@/lib/webgl-beauty-camera";
 import { BeautyVideoCallStudio } from "./BeautyVideoCallStudio";
 
 const VJ_PIN_STORAGE = "vj_dolly_admin_pin_session";
+const VJ_RINGTONE_STORAGE = "vj_dolly_studio_ringtone_v1";
 
 function playStudioRingtone(ctxRef: React.MutableRefObject<AudioContext | null>) {
   try {
@@ -69,6 +80,15 @@ function playStudioRingtone(ctxRef: React.MutableRefObject<AudioContext | null>)
   }
 }
 
+function formatWaitElapsed(startedAt?: string, nowMs = Date.now()): string {
+  if (!startedAt) return "00:00";
+  const diffSec = Math.max(0, Math.floor((nowMs - Date.parse(startedAt)) / 1000));
+  if (!Number.isFinite(diffSec)) return "00:00";
+  const m = String(Math.floor(diffSec / 60)).padStart(2, "0");
+  const s = String(diffSec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
 export function VjStudioAppView() {
   const [pinInput, setPinInput] = useState("");
   const [activePin, setActivePin] = useState<string | null>(() => {
@@ -84,25 +104,40 @@ export function VjStudioAppView() {
     "calls"
   );
 
-  // Incoming Calls & Queue
+  // Incoming Calls & Multi-Caller Queue
   const [threads, setThreads] = useState<PrivateFanThread[]>([]);
   const [loadingQueue, setLoadingQueue] = useState(false);
   const [videoCallFan, setVideoCallFan] = useState<PrivateFanThread | null>(
     null
   );
-  const [ringtoneEnabled, setRingtoneEnabled] = useState(true);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [ringtoneEnabled, setRingtoneEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      const saved = window.localStorage.getItem(VJ_RINGTONE_STORAGE);
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // Live Status Switches & Availability Control
+  // Live Status Switches, Notification Mute & Availability Control
   const [manualDollyLive, setManualDollyLive] = useState(false);
   const [manualRoomLive, setManualRoomLive] = useState(false);
   const [callAvailability, setCallAvailability] =
     useState<CallAvailabilityMode>("online");
+  const [muteAdminTelegramAlerts, setMuteAdminTelegramAlerts] = useState(false);
   const [savingSwitch, setSavingSwitch] = useState(false);
   const [broadcasting, setBroadcasting] = useState<"dolly" | "room" | null>(
     null
   );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // GPU WebGL 17-Tap Beauty Filter Preset & Fine Sliders (synced with BeautyVideoCallStudio!)
+  const [beautySettings, setBeautySettings] = useState<BeautyFilterSettings>(
+    () => loadSavedBeautySettings("dolly")
+  );
 
   // Dedicated /vj-app PWA Install Prompt
   const [isStandalone, setIsStandalone] = useState(() => isStandalonePwa());
@@ -115,6 +150,30 @@ export function VjStudioAppView() {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(null), 3500);
   }, []);
+
+  const updateDollyBeauty = (patch: Partial<BeautyFilterSettings>) => {
+    setBeautySettings((prev) => {
+      const next: BeautyFilterSettings = { ...prev, ...patch };
+      saveBeautySettings("dolly", next);
+      return next;
+    });
+  };
+
+  const toggleRingtone = () => {
+    const next = !ringtoneEnabled;
+    setRingtoneEnabled(next);
+    try {
+      window.localStorage.setItem(VJ_RINGTONE_STORAGE, String(next));
+    } catch {
+      // Ignore
+    }
+    if (next) {
+      playStudioRingtone(audioCtxRef);
+      showToast("🔊 เปิดเสียงกระดิ่งเรียกเข้าในแอปแล้ว");
+    } else {
+      showToast("🔕 ปิดเสียงกระดิ่งในแอปแล้ว (สายยังเข้าคิวปกติ)");
+    }
+  };
 
   // Capture Android Chrome native PWA install prompt specifically for Dolly VJ Studio
   useEffect(() => {
@@ -147,6 +206,7 @@ export function VjStudioAppView() {
           manualDollyLive?: boolean;
           manualRoomLive?: boolean;
           callAvailability?: CallAvailabilityMode;
+          muteAdminTelegramAlerts?: boolean;
         };
         if (typeof data.manualDollyLive === "boolean") {
           setManualDollyLive(data.manualDollyLive);
@@ -156,6 +216,9 @@ export function VjStudioAppView() {
         }
         if (data.callAvailability) {
           setCallAvailability(data.callAvailability);
+        }
+        if (typeof data.muteAdminTelegramAlerts === "boolean") {
+          setMuteAdminTelegramAlerts(data.muteAdminTelegramAlerts);
         }
       } catch {
         // Ignore transient network hiccups
@@ -211,32 +274,51 @@ export function VjStudioAppView() {
     };
   }, [activePin, loadQueue, loadSettings]);
 
-  const incomingFanCall =
-    threads.find(
+  // All simultaneously ringing callers (FIFO order so Dolly sees everyone waiting & picks who to answer 1-on-1!)
+  const incomingFanCalls = threads
+    .filter(
       (t) =>
         t.callSession?.status === "ringing" &&
         t.callSession.initiatedBy !== "dolly"
-    ) ?? null;
+    )
+    .sort((a, b) =>
+      (a.callSession?.startedAt || a.lastActivityAt).localeCompare(
+        b.callSession?.startedAt || b.lastActivityAt
+      )
+    );
 
-  // Loud audio ringtone loop whenever a fan is ringing & Dolly isn't already in a call
+  // Live 1-second wait timer tick when callers are waiting in queue
   useEffect(() => {
-    if (!activePin || !incomingFanCall || videoCallFan || !ringtoneEnabled) {
+    if (!activePin || incomingFanCalls.length === 0) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activePin, incomingFanCalls.length]);
+
+  // Audio ringtone loop whenever one or more fans are ringing & Dolly hasn't muted sound
+  useEffect(() => {
+    if (
+      !activePin ||
+      incomingFanCalls.length === 0 ||
+      videoCallFan ||
+      !ringtoneEnabled
+    ) {
       return;
     }
     playStudioRingtone(audioCtxRef);
     const id = window.setInterval(() => {
       playStudioRingtone(audioCtxRef);
-    }, 2200);
+    }, 2400);
     return () => window.clearInterval(id);
-  }, [activePin, incomingFanCall, ringtoneEnabled, videoCallFan]);
+  }, [activePin, incomingFanCalls.length, ringtoneEnabled, videoCallFan]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = pinInput.trim();
     if (!cleaned) return;
 
-    // Unlock audio context on login tap so incoming call ringtones always sound loud on mobile!
-    playStudioRingtone(audioCtxRef);
+    if (ringtoneEnabled) {
+      playStudioRingtone(audioCtxRef);
+    }
 
     const ok = await loadQueue(cleaned);
     if (ok) {
@@ -297,6 +379,31 @@ export function VjStudioAppView() {
     }
   };
 
+  const handleToggleTelegramMute = async (nextMuted: boolean) => {
+    if (!activePin) return;
+    setMuteAdminTelegramAlerts(nextMuted);
+    setSavingSwitch(true);
+    try {
+      const res = await fetch(`${apiBase}/api/admin/settings`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-dolly-admin-pin": activePin,
+        },
+        body: JSON.stringify({ muteAdminTelegramAlerts: nextMuted }),
+      });
+      if (res.ok) {
+        showToast(
+          nextMuted
+            ? "🔕 ปิดแจ้งเตือนสายเข้าผ่าน Telegram แล้ว (ยังเห็นคิวในแอปปกติ)"
+            : "🔔 เปิดแจ้งเตือนสายเข้าผ่าน Telegram เรียบร้อยแล้ว!"
+        );
+      }
+    } finally {
+      setSavingSwitch(false);
+    }
+  };
+
   const handleUpdateAvailability = async (mode: CallAvailabilityMode) => {
     if (!activePin) return;
     setCallAvailability(mode);
@@ -315,8 +422,8 @@ export function VjStudioAppView() {
           mode === "online"
             ? "🟢 เปลี่ยนสถานะเป็น: พร้อมรับสายวิดีโอคอลแล้ว"
             : mode === "busy"
-              ? "🟡 เปลี่ยนสถานะเป็น: กำลังติดสายอื่น"
-              : "🌙 เปลี่ยนสถานะเป็น: พักผ่อน (ออฟไลน์)"
+              ? "🟡 เปลี่ยนสถานะเป็น: สายไม่ว่าง (แฟนคลับจะต่อคิวรอสายได้ยาวๆ)"
+              : "🔕 เปลี่ยนสถานะเป็น: พักผ่อน (ปิดแจ้งเตือนชั่วคราว)"
         );
       }
     } finally {
@@ -344,11 +451,25 @@ export function VjStudioAppView() {
       if (res.ok) {
         if (channel === "dolly") setManualDollyLive(true);
         else setManualRoomLive(true);
-        showToast("📣 ยิงแจ้งเตือนเข้ามือถือแฟนคลับ + Telegram เรียบร้อยแล้ว!");
+        showToast("📣 ยิงแจ้งเตือนขึ้นไลฟ์เข้ามือถือแฟนคลับ + Telegram เรียบร้อยแล้ว!");
       }
     } finally {
       setBroadcasting(null);
     }
+  };
+
+  const handleDeclineCaller = async (fanId: string, fanName: string) => {
+    if (!activePin) return;
+    await fetch(`${apiBase}/api/call`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-dolly-admin-pin": activePin,
+      },
+      body: JSON.stringify({ action: "decline", fanId, speaker: "dolly" }),
+    }).catch(() => {});
+    showToast(`✖ ข้ามสายของ ${fanName} เรียบร้อยแล้ว`);
+    void loadQueue(activePin);
   };
 
   const handleClearQueue = async (fanId: string) => {
@@ -430,7 +551,7 @@ export function VjStudioAppView() {
             Dolly VJ Studio
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-[#cbb6c2]">
-            แอปส่วนตัวของดอลลี่ — รับสายวิดีโอคอลแปลไทยสด 2 ทาง และเปิด-ปิดปุ่ม LIVE บนหน้าเว็บได้ทันที
+            แอปส่วนตัวของดอลลี่ — เลือกรับสายวิดีโอคอล 1 ต่อ 1 พร้อมกล้องฟิลเตอร์หน้าเนียนกริบ 9:16 และคุมปุ่ม LIVE
           </p>
 
           <input
@@ -440,7 +561,7 @@ export function VjStudioAppView() {
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
             placeholder="กรอกรหัส PIN ของดอลลี่"
-            className="mt-5 w-full rounded-2xl border border-[#ffb6d9]/25 bg-[#120e19] px-4 py-3.5 text-center font-mono text-lg tracking-[0.3em] text-white placeholder-[#7f6a77] focus:border-[#ff4d94] focus:outline-none"
+            className="mt-5 w-full rounded-2xl border border-[#ffb6d9]/25 bg-[#120e19] px-4 py-3.5 text-center font-mono text-lg tracking-[0.22em] text-white placeholder:font-sans placeholder:text-sm placeholder:tracking-normal placeholder-[#7f6a77] focus:border-[#ff4d94] focus:outline-none"
           />
 
           {authError && (
@@ -498,19 +619,18 @@ export function VjStudioAppView() {
             <p className="text-[11px] text-[#ffb6d9]">
               {manualDollyLive || manualRoomLive
                 ? "🔴 ปุ่ม LIVE เปิดแสดงอยู่บนเว็บ"
-                : "🌙 เว็บอยู่ในโหมดพักผ่อน (ซ่อนปุ่ม LIVE)"}
+                : muteAdminTelegramAlerts
+                  ? "🔕 โหมดเงียบ (ปิดแจ้งเตือน Telegram)"
+                  : "🌙 เว็บอยู่ในโหมดพักผ่อน (ซ่อนปุ่ม LIVE)"}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
+            id="vj-header-ringtone-btn"
             type="button"
-            onClick={() => {
-              const next = !ringtoneEnabled;
-              setRingtoneEnabled(next);
-              if (next) playStudioRingtone(audioCtxRef);
-            }}
+            onClick={toggleRingtone}
             title={ringtoneEnabled ? "เสียงเรียกเข้าเปิดอยู่" : "เสียงเรียกเข้าปิดอยู่"}
             className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
               ringtoneEnabled
@@ -544,49 +664,116 @@ export function VjStudioAppView() {
         </div>
       )}
 
-      {/* LOUD PULSING INCOMING CALL ALERT BANNER (Always visible across all tabs!) */}
-      {incomingFanCall && !videoCallFan && (
+      {/* MULTI-CALLER LIVE RINGING QUEUE BANNER (Shows ALL simultaneous callers so Dolly chooses who to accept 1-on-1!) */}
+      {incomingFanCalls.length > 0 && !videoCallFan && (
         <div
           id="vj-incoming-call-banner"
-          className="mb-4 rounded-[28px] border-2 border-[#ff4d94] bg-gradient-to-br from-[#ff2e88]/40 via-[#ff4d94]/28 to-[#170f20] p-5 shadow-[0_18px_50px_-10px_rgba(255,46,136,0.9)]"
+          className="mb-4 rounded-[28px] border-2 border-[#ff4d94] bg-gradient-to-br from-[#ff2e88]/35 via-[#ff4d94]/22 to-[#170f20] p-4 shadow-[0_18px_50px_-10px_rgba(255,46,136,0.85)]"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 animate-bounce items-center justify-center rounded-full bg-[#ff2e88] text-white shadow-lg">
-              <PhoneIncoming className="h-6 w-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-extrabold tracking-wider text-[#ffd6e9] uppercase">
-                สายวิดีโอคอลเข้าตอนนี้!
-              </p>
-              <p className="truncate text-lg font-extrabold text-white">
-                {getFlag(incomingFanCall.fan.lang)} {incomingFanCall.fan.name}
-              </p>
-              <p className="text-xs text-[#ffe3f0]">
-                ภาษาของเขา: {getLangName(incomingFanCall.fan.lang)} → แปลเป็นไทยให้อัตโนมัติ
-              </p>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 animate-bounce items-center justify-center rounded-full bg-[#ff2e88] text-white shadow-lg">
+                <PhoneIncoming className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xs font-extrabold tracking-wide text-[#ffd6e9]">
+                  สายรอรับตอนนี้ ({incomingFanCalls.length} คน)
+                </p>
+                <p className="text-[11px] text-white/80">
+                  เลือกกดรับทีละคน (1 ต่อ 1) คนอื่นจะรอคิวต่อโดยไม่เห็นกัน
+                </p>
+              </div>
             </div>
           </div>
 
-          <button
-            id="vj-accept-call-btn"
-            type="button"
-            onClick={() => setVideoCallFan(incomingFanCall)}
-            className="btn-dolly-primary mt-4 flex w-full items-center justify-center gap-2 rounded-full px-6 py-4 text-base font-extrabold shadow-[0_12px_34px_-6px_rgba(255,46,136,0.9)]"
-          >
-            <Video className="h-5 w-5" />
-            <span>รับสายทันที (เปิดกล้องแนวตั้ง 9:16)</span>
-          </button>
+          <div className="space-y-2.5">
+            {incomingFanCalls.map((caller, index) => (
+              <div
+                key={caller.fan.fanId}
+                className="rounded-2xl border border-white/15 bg-black/45 p-3.5 backdrop-blur-md"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-white">
+                      <span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#ff4d94] text-[10px] font-black text-white">
+                        {index + 1}
+                      </span>
+                      {getFlag(caller.fan.lang)} {caller.fan.name}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#ffd6e9]">
+                      <span>{getLangName(caller.fan.lang)} → แปลไทยสด</span>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1 text-amber-200">
+                        <Clock className="h-3 w-3" />
+                        รอสาย {formatWaitElapsed(caller.callSession?.startedAt, nowTick)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    id={index === 0 ? "vj-accept-call-btn" : undefined}
+                    type="button"
+                    onClick={() => setVideoCallFan(caller)}
+                    className="btn-dolly-primary flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-3 text-xs font-extrabold shadow-[0_10px_28px_-6px_rgba(255,46,136,0.9)]"
+                  >
+                    <Video className="h-4 w-4" />
+                    <span>รับสายคนนี้ (กล้องเนียน 9:16)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleDeclineCaller(caller.fan.fanId, caller.fan.name)
+                    }
+                    className="flex h-10 shrink-0 items-center justify-center gap-1 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-white/85 hover:bg-rose-500/30 hover:text-white"
+                    title="ข้ามสายนี้"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>ข้าม</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {/* TAB 1: INCOMING CALL HUB & AVAILABILITY SWITCH */}
       {activeTab === "calls" && (
         <div className="space-y-4">
-          {/* Quick 1-on-1 Call Availability Selector */}
+          {/* Quick 1-on-1 Call Availability & DND Selector */}
           <div className="glass-dolly rounded-[26px] p-4">
-            <p className="text-xs font-bold text-[#ffd6e9]">
-              สถานะรับสายวิดีโอคอลของดอลลี่ (แสดงบนหน้าเว็บแฟนคลับ)
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#ffd6e9]">
+                สถานะรับสายของดอลลี่ (แสดงบนเว็บแฟนคลับ)
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleToggleTelegramMute(!muteAdminTelegramAlerts)
+                }
+                disabled={savingSwitch}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
+                  muteAdminTelegramAlerts
+                    ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+                    : "border-white/15 bg-[#120e19] text-[#cbb6c2]"
+                }`}
+              >
+                {muteAdminTelegramAlerts ? (
+                  <>
+                    <BellOff className="h-3 w-3" />
+                    <span>ปิดเตือน TG</span>
+                  </>
+                ) : (
+                  <>
+                    <Bell className="h-3 w-3 text-emerald-300" />
+                    <span>เตือน TG เปิด</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             <div className="mt-2.5 grid grid-cols-3 gap-2">
               {(
                 [
@@ -598,13 +785,13 @@ export function VjStudioAppView() {
                   },
                   {
                     id: "busy" as const,
-                    label: "🟡 ติดสายอื่น",
+                    label: "🟡 ไม่ว่าง/รอคิว",
                     activeClass:
                       "border-amber-400 bg-amber-500/25 text-amber-100",
                   },
                   {
                     id: "offline" as const,
-                    label: "🌙 พักผ่อน",
+                    label: "🔕 พักผ่อน",
                     activeClass:
                       "border-zinc-400 bg-zinc-500/25 text-white",
                   },
@@ -625,6 +812,13 @@ export function VjStudioAppView() {
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-[11px] text-[#a58f9c]">
+              {callAvailability === "busy"
+                ? "🟡 แฟนคลับที่โทรเข้ามาจะขึ้นหน้า \"กำลังรอสาย (คิว #N)\" รอต่อยาวๆ จนกว่าดอลลี่จะกดเลือก"
+                : callAvailability === "offline"
+                  ? "🔕 ปิดแจ้งเตือน Telegram อัตโนมัติระหว่างพักผ่อน"
+                  : "🟢 แฟนคลับโทรเข้าได้ทันที และดอลลี่เลือกกดรับทีละคนได้เสมอ"}
+            </p>
           </div>
 
           {/* Incoming Call Queue Card */}
@@ -632,10 +826,10 @@ export function VjStudioAppView() {
             <div className="flex items-center justify-between gap-2 pb-3.5">
               <div>
                 <h2 className="font-[family-name:var(--font-display)] text-lg font-extrabold text-[#fff5f9]">
-                  คิววิดีโอคอล ({sortedQueue.length})
+                  คิววิดีโอคอลทั้งหมด ({sortedQueue.length})
                 </h2>
                 <p className="text-[11px] text-[#b6a3ae]">
-                  วางสายแล้วล้างประวัติข้อความอัตโนมัติทุกครั้ง (ปลอดภัย 100%)
+                  คุยแบบ 1 ต่อ 1 แยกห้องส่วนตัว • วางสายแล้วล้างซับแปลอัตโนมัติ 100%
                 </p>
               </div>
               <button
@@ -658,7 +852,7 @@ export function VjStudioAppView() {
                   ยังไม่มีสายเข้าในตอนนี้ค่ะ
                 </p>
                 <p className="mt-1 text-xs text-[#9b8693]">
-                  เปิดหน้านี้ค้างไว้ เมื่อมีแฟนคลับกดโทรจะมีเสียงกระดิ่งดังและปุ่มรับสายเด้งขึ้นมาทันที
+                  เปิดหน้านี้ค้างไว้ เมื่อมีแฟนคลับหลายคนกดโทรเข้ามา รายชื่อจะขึ้นเรียงให้ดอลลี่เลือกรับสายได้ทันที
                 </p>
               </div>
             ) : (
@@ -701,7 +895,7 @@ export function VjStudioAppView() {
                           }`}
                         >
                           {isRinging
-                            ? "📞 กำลังเรียก"
+                            ? `📞 รอสาย ${formatWaitElapsed(t.callSession?.startedAt, nowTick)}`
                             : isActive
                               ? "🟢 กำลังคุย"
                               : "จบสายแล้ว"}
@@ -716,10 +910,22 @@ export function VjStudioAppView() {
                         >
                           <Video className="h-4 w-4" />
                           <span>
-                            {isRinging ? "รับสายวิดีโอคอลเลย" : "โทรกลับหาคนนี้"}
+                            {isRinging ? "รับสายคนนี้เลย" : "โทรกลับหาคนนี้"}
                           </span>
                         </button>
-                        {!isRinging && (
+                        {isRinging ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDeclineCaller(t.fan.fanId, t.fan.name)
+                            }
+                            className="flex h-10 items-center justify-center gap-1 rounded-full border border-white/15 bg-[#100c16] px-3 text-[11px] font-bold text-[#cbb6c2] hover:text-rose-300"
+                            title="ข้ามสายนี้"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>ข้าม</span>
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             onClick={() => void handleClearQueue(t.fan.fanId)}
@@ -739,16 +945,212 @@ export function VjStudioAppView() {
         </div>
       )}
 
-      {/* TAB 2: ONE-TAP LIVE STATUS OVERRIDE SWITCHES */}
+      {/* TAB 2: STUDIO CONTROLS (NOTIFICATIONS + BEAUTY CAMERA + LIVE OVERRIDE) */}
       {activeTab === "live" && (
         <div className="space-y-4">
+          {/* Card A: Notification & DND Controls */}
+          <div className="glass-dolly rounded-[28px] p-5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#ff4d94]/20 text-[#ff4d94]">
+                <Bell className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-[family-name:var(--font-display)] text-base font-extrabold text-[#fff5f9]">
+                  ตั้งค่าการแจ้งเตือนของดอลลี่
+                </h2>
+                <p className="text-xs text-[#b6a3ae]">
+                  เปิด-ปิดเสียงเรียกเข้าและการแจ้งเตือน Telegram ได้อิสระทุกเวลา
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {/* Toggle 1: In-App Ringtone */}
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#ffb6d9]/16 bg-[#130f1b] p-3.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-white">
+                    🔊 เสียงกระดิ่งสายเข้าในแอป
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#b6a3ae]">
+                    {ringtoneEnabled
+                      ? "เปิดอยู่ — มีเสียงแจ้งเตือนเมื่อแฟนคลับกดโทร"
+                      : "ปิดเสียงแล้ว — แสดงเฉพาะแถบคิวบนหน้าจอ"}
+                  </p>
+                </div>
+                <button
+                  id="vj-toggle-ringtone"
+                  type="button"
+                  role="switch"
+                  aria-checked={ringtoneEnabled}
+                  onClick={toggleRingtone}
+                  className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                    ringtoneEnabled ? "bg-emerald-500" : "bg-white/15"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      ringtoneEnabled ? "translate-x-7" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Toggle 2: Telegram Incoming Call Alerts */}
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#ffb6d9]/16 bg-[#130f1b] p-3.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-white">
+                    ✈️ แจ้งเตือนสายเข้าผ่าน Telegram
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#b6a3ae]">
+                    {muteAdminTelegramAlerts
+                      ? "ปิดอยู่ — ไม่เด้งข้อความเข้า Telegram ของดอลลี่"
+                      : "เปิดอยู่ — เด้งแจ้งเตือนเข้า Telegram ทันทีที่มีคนโทร"}
+                  </p>
+                </div>
+                <button
+                  id="vj-toggle-telegram-alerts"
+                  type="button"
+                  role="switch"
+                  aria-checked={!muteAdminTelegramAlerts}
+                  disabled={savingSwitch}
+                  onClick={() =>
+                    void handleToggleTelegramMute(!muteAdminTelegramAlerts)
+                  }
+                  className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                    !muteAdminTelegramAlerts ? "bg-emerald-500" : "bg-white/15"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      !muteAdminTelegramAlerts ? "translate-x-7" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Card B: GPU WebGL 17-Tap Beauty Filter Setup (หน้าใส เนียนกริบ ลดสิว) */}
+          <div className="glass-dolly rounded-[28px] p-5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#ff4d94]/20 text-[#ff4d94]">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-[family-name:var(--font-display)] text-base font-extrabold text-[#fff5f9]">
+                  กล้องแนวตั้ง 9:16 + ฟิลเตอร์หน้าเนียนกริบ
+                </h2>
+                <p className="text-xs text-[#b6a3ae]">
+                  เนียนเฉพาะผิว/ลดสิวด้วย WebGL 17-Tap (ตา-คิ้ว-ปากยังคมชัด ฝั่งแฟนคลับเห็นเนียนเหมือนกัน!)
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: "off", label: "ปิด" },
+                  { id: "natural", label: "ธรรมชาติ" },
+                  { id: "smooth", label: "เนียนกริบ" },
+                  { id: "angel", label: "ออร่า ✨" },
+                ] as const
+              ).map((preset) => {
+                const target = BEAUTY_PRESETS[preset.id].settings;
+                const isSelected =
+                  beautySettings.enabled === target.enabled &&
+                  Math.abs(beautySettings.smooth - target.smooth) <= 5 &&
+                  Math.abs(beautySettings.brighten - target.brighten) <= 5;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      updateDollyBeauty({ ...target, compareRaw: false });
+                      showToast(`✨ เลือกฟิลเตอร์ "${preset.label}" แล้ว`);
+                    }}
+                    className={`rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${
+                      isSelected
+                        ? "border-[#ff4d94] bg-[#ff2e88]/30 text-white"
+                        : "border-[#ffb6d9]/14 bg-[#130f1b] text-[#b6a3ae] hover:text-white"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs text-[#ffd6e9]">
+              <label className="flex items-center gap-3">
+                <span className="w-28 shrink-0 font-bold">✨ หน้าเนียน/ลดสิว</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={beautySettings.smooth}
+                  onChange={(e) =>
+                    updateDollyBeauty({
+                      enabled: true,
+                      smooth: Number(e.target.value),
+                    })
+                  }
+                  className="h-1.5 flex-1 accent-[#ff4d94]"
+                />
+                <span className="w-8 text-right font-mono text-white">
+                  {beautySettings.smooth}
+                </span>
+              </label>
+
+              <label className="flex items-center gap-3">
+                <span className="w-28 shrink-0 font-bold">💡 ผิวขาวใส</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={beautySettings.brighten}
+                  onChange={(e) =>
+                    updateDollyBeauty({
+                      enabled: true,
+                      brighten: Number(e.target.value),
+                    })
+                  }
+                  className="h-1.5 flex-1 accent-[#ff4d94]"
+                />
+                <span className="w-8 text-right font-mono text-white">
+                  {beautySettings.brighten}
+                </span>
+              </label>
+
+              <label className="flex items-center gap-3">
+                <span className="w-28 shrink-0 font-bold">🌸 แก้มใสอมชมพู</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={beautySettings.rosy}
+                  onChange={(e) =>
+                    updateDollyBeauty({
+                      enabled: true,
+                      rosy: Number(e.target.value),
+                    })
+                  }
+                  className="h-1.5 flex-1 accent-[#ff4d94]"
+                />
+                <span className="w-8 text-right font-mono text-white">
+                  {beautySettings.rosy}
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {/* Card C: One-Tap LIVE Status Override Switches */}
           <div className="glass-dolly rounded-[28px] p-5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#ff4d94]/20 text-[#ff4d94]">
                 <Radio className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-[family-name:var(--font-display)] text-lg font-extrabold text-[#fff5f9]">
+                <h2 className="font-[family-name:var(--font-display)] text-base font-extrabold text-[#fff5f9]">
                   สวิตช์เปิด-ปิดปุ่ม LIVE บนหน้าเว็บ
                 </h2>
                 <p className="text-xs text-[#b6a3ae]">
@@ -757,7 +1159,7 @@ export function VjStudioAppView() {
               </div>
             </div>
 
-            <div className="mt-5 space-y-3">
+            <div className="mt-4 space-y-3">
               {/* Switch 1: Dolly Personal Channel (@naomimouymumu) */}
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#ffb6d9]/18 bg-[#130f1b] p-4">
                 <div className="min-w-0">
@@ -828,7 +1230,7 @@ export function VjStudioAppView() {
             </div>
           </div>
 
-          {/* 1-Tap LIVE Broadcast Notification to Fans & Telegram */}
+          {/* Card D: 1-Tap LIVE Broadcast Notification to Fans & Telegram */}
           <div className="glass-dolly rounded-[28px] p-5">
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#fff5f9]">
               <BellRing className="h-4 w-4 text-[#ff4d94]" />
@@ -984,10 +1386,9 @@ export function VjStudioAppView() {
                   activeTab === "calls" ? "text-[#ff4d94]" : ""
                 }`}
               />
-              {incomingFanCall && (
-                <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ff2e88]" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#ff2e88]" />
+              {incomingFanCalls.length > 0 && (
+                <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ff2e88] px-1 text-[9px] font-black text-white">
+                  {incomingFanCalls.length}
                 </span>
               )}
             </div>
@@ -1004,7 +1405,7 @@ export function VjStudioAppView() {
             }`}
           >
             <div className="relative">
-              <Radio
+              <SlidersHorizontal
                 className={`h-5 w-5 ${
                   activeTab === "live" ? "text-[#ff4d94]" : ""
                 }`}
@@ -1013,7 +1414,7 @@ export function VjStudioAppView() {
                 <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-rose-500" />
               )}
             </div>
-            <span>คุมปุ่ม LIVE</span>
+            <span>ตั้งค่า & ไลฟ์</span>
           </button>
 
           <button
@@ -1035,7 +1436,7 @@ export function VjStudioAppView() {
         </div>
       </nav>
 
-      {/* Auto-Starting Portrait 9:16 Video Call Screen with Huge Thai Subtitles & Auto-Wipe */}
+      {/* Auto-Starting Portrait 9:16 Video Call Screen with WebGL Beauty Shader, Huge Thai Subtitles & Auto-Wipe */}
       {videoCallFan && (
         <BeautyVideoCallStudio
           open={Boolean(videoCallFan)}
