@@ -66,6 +66,7 @@ const DEFAULT_LIVE_STATUS: LiveStatusResponse = {
     isLive: false,
     liveUrl: `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`,
   },
+  callAvailability: "online",
   checkedAt: "",
   source: "fallback",
   cacheTtlSeconds: 30,
@@ -89,14 +90,17 @@ function readAlertPrefs(): AlertPreferences {
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = pathname?.replace(/\/$/, "") || "/";
+  const isVjAppRoute =
+    normalizedPath === "/vj-app" || normalizedPath.startsWith("/vj-app/");
   const isChatRoute =
     normalizedPath === "/call" ||
     normalizedPath.endsWith("/call") ||
     normalizedPath === "/chat" ||
-    normalizedPath.endsWith("/chat");
+    normalizedPath.endsWith("/chat") ||
+    isVjAppRoute;
   const isAdminRoute =
     normalizedPath === "/admin" || normalizedPath.endsWith("/admin");
-  const hideBottomChrome = isChatRoute || isAdminRoute;
+  const hideBottomChrome = isChatRoute || isAdminRoute || isVjAppRoute;
   const { lang, dict } = useLanguage();
   const inApp = useInAppBrowserDetector("/call");
   const inAppCopy = getInAppBrowserCopy(lang);
@@ -344,18 +348,20 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     <PortalContext.Provider value={value}>
       <div className="relative min-h-dvh">
         <AmbientBackdrop />
-        <FirstVisitGate
-          key={settingsModal.open ? `open-${settingsModal.step}` : "auto"}
-          externalOpen={settingsModal.open}
-          initialStep={settingsModal.step}
-          onCloseExternal={() =>
-            setSettingsModal((prev) => ({ ...prev, open: false }))
-          }
-          platform={platform}
-          isStandalone={isStandalone}
-          deferredPrompt={deferredPrompt}
-          onTriggerNativeInstall={triggerNativeInstall}
-        />
+        {!isVjAppRoute && (
+          <FirstVisitGate
+            key={settingsModal.open ? `open-${settingsModal.step}` : "auto"}
+            externalOpen={settingsModal.open}
+            initialStep={settingsModal.step}
+            onCloseExternal={() =>
+              setSettingsModal((prev) => ({ ...prev, open: false }))
+            }
+            platform={platform}
+            isStandalone={isStandalone}
+            deferredPrompt={deferredPrompt}
+            onTriggerNativeInstall={triggerNativeInstall}
+          />
+        )}
         <InAppBrowserOverlay
           open={inAppOverlayOpen && !isChatRoute}
           info={inApp}

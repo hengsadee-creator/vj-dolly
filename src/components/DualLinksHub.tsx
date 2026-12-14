@@ -117,69 +117,71 @@ export function DualLinksHub({ liveStatus }: DualLinksHubProps) {
             {dict.links.personalHubDesc}
           </p>
 
-          {/* Personal Links Stack */}
+          {/* Personal Links Stack — Hide Join LIVE Room when Dolly is offline */}
           <div className="relative mt-5 flex flex-col gap-3">
-            {PROFILE_CONFIG.personalLinks.map((item) => {
-              const Icon = getLinkIcon(item.labelKey);
-              const copy = dict.links.items[item.labelKey];
-              const isSpotlightLive = item.labelKey === "tiktokLive";
+            {PROFILE_CONFIG.personalLinks
+              .filter((item) => item.labelKey !== "tiktokLive" || isDollyLive)
+              .map((item) => {
+                const Icon = getLinkIcon(item.labelKey);
+                const copy = dict.links.items[item.labelKey];
+                const isSpotlightLive = item.labelKey === "tiktokLive";
 
-              return (
-                <a
-                  key={item.id}
-                  id={`link-${item.id}`}
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
-                    isSpotlightLive
-                      ? "border-[#ff4d94]/50 bg-gradient-to-r from-[#ff4d94]/22 via-[#ff2e88]/12 to-[#16111d]/85 hover:border-[#ff4d94] hover:shadow-[0_14px_34px_-14px_rgba(255,46,136,0.65)]"
-                      : "border-[#ffb6d9]/14 bg-[#120f18]/75 hover:border-[#ff4d94]/45 hover:bg-[#ff4d94]/10"
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <div
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
-                        isSpotlightLive
-                          ? "border-[#ffd6e9]/35 bg-[#ff4d94] text-white shadow-[0_8px_22px_-6px_rgba(255,46,136,0.85)]"
-                          : "border-[#ffb6d9]/18 bg-[#ff4d94]/12 text-[#ffb6d9] group-hover:border-[#ff4d94]/40 group-hover:text-[#fff5f9]"
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-[#fff5f9] sm:text-base">
-                          {copy.title}
-                        </span>
-                        {isSpotlightLive && isDollyLive ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ff2e88] px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
-                            <span className="h-1.5 w-1.5 animate-ping rounded-full bg-white" />
-                            LIVE
-                          </span>
-                        ) : (
-                          item.badgeKey && (
-                            <span className="rounded-full border border-[#ffb6d9]/22 bg-[#ff4d94]/14 px-2 py-0.5 text-[10px] font-medium text-[#ffd6e9]">
-                              {dict.links.badges[item.badgeKey]}
-                            </span>
-                          )
-                        )}
+                return (
+                  <a
+                    key={item.id}
+                    id={`link-${item.id}`}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
+                      isSpotlightLive
+                        ? "border-[#ff4d94]/60 bg-gradient-to-r from-[#ff4d94]/28 via-[#ff2e88]/18 to-[#16111d]/85 hover:border-[#ff4d94] hover:shadow-[0_14px_34px_-14px_rgba(255,46,136,0.75)]"
+                        : "border-[#ffb6d9]/14 bg-[#120f18]/75 hover:border-[#ff4d94]/45 hover:bg-[#ff4d94]/10"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
+                          isSpotlightLive
+                            ? "border-[#ffd6e9]/35 bg-[#ff4d94] text-white shadow-[0_8px_22px_-6px_rgba(255,46,136,0.85)]"
+                            : "border-[#ffb6d9]/18 bg-[#ff4d94]/12 text-[#ffb6d9] group-hover:border-[#ff4d94]/40 group-hover:text-[#fff5f9]"
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" />
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-[#b6a3ae]">
-                        {copy.subtitle}
-                      </p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-[#ff8dbd]/85">
-                        {item.handle}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-[#fff5f9] sm:text-base">
+                            {isSpotlightLive ? `🔴 LIVE NOW — ${copy.title}` : copy.title}
+                          </span>
+                          {isSpotlightLive && isDollyLive ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#ff2e88] px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+                              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-white" />
+                              LIVE
+                            </span>
+                          ) : (
+                            item.badgeKey && (
+                              <span className="rounded-full border border-[#ffb6d9]/22 bg-[#ff4d94]/14 px-2 py-0.5 text-[10px] font-medium text-[#ffd6e9]">
+                                {dict.links.badges[item.badgeKey]}
+                              </span>
+                            )
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-[#b6a3ae]">
+                          {copy.subtitle}
+                        </p>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#ff8dbd]/85">
+                          {item.handle}
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#ffb6d9]/18 bg-[#191422]/80 text-[#ffd6e9] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:border-[#ff4d94]/60 group-hover:bg-[#ff4d94] group-hover:text-white">
-                    <ArrowUpRight className="h-4 w-4" />
-                  </span>
-                </a>
-              );
-            })}
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#ffb6d9]/18 bg-[#191422]/80 text-[#ffd6e9] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:border-[#ff4d94]/60 group-hover:bg-[#ff4d94] group-hover:text-white">
+                      <ArrowUpRight className="h-4 w-4" />
+                    </span>
+                  </a>
+                );
+              })}
           </div>
         </motion.div>
 
@@ -220,37 +222,43 @@ export function DualLinksHub({ liveStatus }: DualLinksHubProps) {
               {dict.links.agencyHubDesc}
             </p>
 
-            {/* Agency Links Stack */}
+            {/* Agency Links Stack — Hide Room LIVE button when TOP-1919 is offline */}
             <div className="mt-5 flex flex-col gap-3">
-              {PROFILE_CONFIG.agencyLinks.map((item) => {
-                const Icon = getLinkIcon(item.labelKey);
-                const copy = dict.links.items[item.labelKey];
-                const isRoomLiveBtn = item.labelKey === "roomLive";
+              {PROFILE_CONFIG.agencyLinks
+                .filter((item) => item.labelKey !== "roomLive" || isRoomLive)
+                .map((item) => {
+                  const Icon = getLinkIcon(item.labelKey);
+                  const copy = dict.links.items[item.labelKey];
+                  const isRoomLiveBtn = item.labelKey === "roomLive";
 
-                return (
-                  <a
-                    key={item.id}
-                    id={`link-${item.id}`}
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-center justify-between gap-3 rounded-2xl border border-[#ffb6d9]/15 bg-[#15111c]/85 p-4 transition-all duration-200 hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/10"
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#ffb6d9]/20 bg-[#ff4d94]/12 text-[#ffb6d9] group-hover:bg-[#ff4d94] group-hover:text-white">
-                        <Icon className="h-4.5 w-4.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-[#fff5f9]">
-                            {copy.title}
-                          </span>
-                          {isRoomLiveBtn && isRoomLive && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#ff2e88] px-2 py-0.5 text-[10px] font-bold text-white uppercase">
-                              LIVE
-                            </span>
-                          )}
+                  return (
+                    <a
+                      key={item.id}
+                      id={`link-${item.id}`}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`group flex items-center justify-between gap-3 rounded-2xl border p-4 transition-all duration-200 ${
+                        isRoomLiveBtn
+                          ? "border-[#ff4d94]/60 bg-gradient-to-r from-[#ff4d94]/25 to-[#15111c]/85 hover:border-[#ff4d94]"
+                          : "border-[#ffb6d9]/15 bg-[#15111c]/85 hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/10"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#ffb6d9]/20 bg-[#ff4d94]/12 text-[#ffb6d9] group-hover:bg-[#ff4d94] group-hover:text-white">
+                          <Icon className="h-4.5 w-4.5" />
                         </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-[#fff5f9]">
+                              {isRoomLiveBtn ? `🔴 LIVE NOW — ${copy.title}` : copy.title}
+                            </span>
+                            {isRoomLiveBtn && isRoomLive && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#ff2e88] px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                                LIVE
+                              </span>
+                            )}
+                          </div>
                         <p className="mt-0.5 truncate text-xs text-[#a994a0]">
                           {copy.subtitle}
                         </p>

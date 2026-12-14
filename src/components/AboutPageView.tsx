@@ -13,10 +13,13 @@ import {
 import { useState } from "react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { usePortal } from "./PortalShell";
 
 export function AboutPageView() {
   const { dict, pages } = useLanguage();
+  const { liveStatus } = usePortal();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const isLive = Boolean(liveStatus?.isLive);
 
   const specs = [
     { label: pages.specStageName, value: `${PROFILE_CONFIG.stageName} (${PROFILE_CONFIG.displayName})` },
@@ -51,13 +54,21 @@ export function AboutPageView() {
 
           <div className="mt-6 flex flex-wrap gap-3">
             <a
-              href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`}
+              href={
+                isLive
+                  ? `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`
+                  : `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}`
+              }
               target="_blank"
               rel="noopener noreferrer"
               className="btn-dolly-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold"
             >
-              <Radio className="h-4 w-4" />
-              <span>{dict.hero.joinLiveCta}</span>
+              {isLive && <Radio className="h-4 w-4" />}
+              <span>
+                {isLive
+                  ? `🔴 LIVE NOW — ${dict.hero.joinLiveCta}`
+                  : dict.links.items.tiktokProfile.title}
+              </span>
             </a>
             <Link
               href="/moments"

@@ -1,5 +1,8 @@
 import { PROFILE_CONFIG } from "@/config/profile";
-import { getAdminSettings } from "./chat-store";
+import {
+  getAdminSettings,
+  type CallAvailabilityMode,
+} from "./chat-store";
 
 export interface ChannelLiveInfo {
   username: string;
@@ -15,17 +18,22 @@ export interface LiveStatusResponse {
   activeChannel: "dolly" | "room" | "none";
   dolly: ChannelLiveInfo;
   room: ChannelLiveInfo;
+  callAvailability: CallAvailabilityMode;
   checkedAt: string;
   source: "live-check" | "override" | "fallback";
   cacheTtlSeconds: number;
 }
 
-const CACHE_TTL_MS = 30_000; // 30 seconds TTL for crisp real-time detection without rate-limiting
+const CACHE_TTL_MS = 30_000;
 
 let cachedLiveStatus: {
   data: LiveStatusResponse;
   expiresAt: number;
 } | null = null;
+
+export function invalidateLiveStatusCache(): void {
+  cachedLiveStatus = null;
+}
 
 async function checkTikTokChannelLive(
   username: string
@@ -35,7 +43,6 @@ async function checkTikTokChannelLive(
   const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
-    // 1. Primary lightweight TikTok Webcast room API check
     const apiUrl = `https://www.tiktok.com/api-live/user/room/?aid=1988&sourceType=54&uniqueId=${encodeURIComponent(
       username
     )}`;
@@ -68,7 +75,6 @@ async function checkTikTokChannelLive(
 
         const roomId = json.data?.user?.roomId;
         const liveStatus = json.data?.liveRoom?.status;
-        // TikTok liveRoom.status === 2 means actively broadcasting LIVE right now
         const isLive = Boolean(roomId && roomId !== "0" && liveStatus === 2);
 
         return {
@@ -84,7 +90,6 @@ async function checkTikTokChannelLive(
       }
     }
 
-    // 2. Secondary HTML fallback inspecting SIGI_STATE / Universal Data live room status
     const htmlRes = await fetch(liveUrl, {
       method: "GET",
       signal: controller.signal,
@@ -109,7 +114,8 @@ async function checkTikTokChannelLive(
         isLive,
         liveUrl,
         roomId: isLive ? roomIdMatch?.[1] : undefined,
-        viewerCount: isLive && viewerMatch?.[1] ? Number(viewerMatch[1]) : undefined,
+        viewerCount:
+          isLive && viewerMatch?.[1] ? Number(viewerMatch[1]) : undefined,
       };
     }
 
@@ -123,37 +129,53 @@ async function checkTikTokChannelLive(
 
 export async function getLiveStatus(): Promise<LiveStatusResponse> {
   const adminSettings = await getAdminSettings();
-  const override = (
-    adminSettings.liveOverride !== "auto"
-      ? adminSettings.liveOverride
-      : process.env.DOLLY_LIVE_OVERRIDE ?? PROFILE_CONFIG.liveStatusOverride
-  )
-    .toLowerCase()
-    .trim();
+  const callAvailability: CallAvailabilityMode =
+    adminSettings.callAvailability ?? "online";
 
   const dollyUrl = `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`;
   const roomUrl = `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`;
 
-  if (
-    override === "live_dolly" ||
-    override === "live_room" ||
-    override === "offline"
-  ) {
-    const dollyLive = override === "live_dolly";
-    const roomLive = override === "live_room";
+  const manualDolly = Boolean(adminSettings.manualDollyLive);
+  const manualRoom = Boolean(adminSettings.manualRoomLive);
+
+  // Explicit forced offline mode
+  if (adminSettings.liveOverride === "offline" && !manualDolly && !manualRoom) {
     return {
-      isLive: dollyLive || roomLive,
-      activeChannel: dollyLive ? "dolly" : roomLive ? "room" : "none",
+      isLive: false,
+      activeChannel: "none",
       dolly: {
         username: PROFILE_CONFIG.tiktokUsername,
-        isLive: dollyLive,
+        isLive: false,
         liveUrl: dollyUrl,
       },
       room: {
         username: PROFILE_CONFIG.agencyTiktokUsername,
-        isLive: roomLive,
+        isLive: false,
         liveUrl: roomUrl,
       },
+      callAvailability,
+      checkedAt: new Date().toISOString(),
+      source: "override",
+      cacheTtlSeconds: CACHE_TTL_MS / 1000,
+    };
+  }
+
+  // Independent manual LIVE switches toggled from Dolly VJ Studio (/vj-app) or /admin
+  if (manualDolly || manualRoom) {
+    return {
+      isLive: true,
+      activeChannel: manualDolly ? "dolly" : "room",
+      dolly: {
+        username: PROFILE_CONFIG.tiktokUsername,
+        isLive: manualDolly,
+        liveUrl: dollyUrl,
+      },
+      room: {
+        username: PROFILE_CONFIG.agencyTiktokUsername,
+        isLive: manualRoom,
+        liveUrl: roomUrl,
+      },
+      callAvailability,
       checkedAt: new Date().toISOString(),
       source: "override",
       cacheTtlSeconds: CACHE_TTL_MS / 1000,
@@ -162,7 +184,10 @@ export async function getLiveStatus(): Promise<LiveStatusResponse> {
 
   const now = Date.now();
   if (cachedLiveStatus && cachedLiveStatus.expiresAt > now) {
-    return cachedLiveStatus.data;
+    return {
+      ...cachedLiveStatus.data,
+      callAvailability,
+    };
   }
 
   const [dolly, room] = await Promise.all([
@@ -181,6 +206,7 @@ export async function getLiveStatus(): Promise<LiveStatusResponse> {
     activeChannel,
     dolly,
     room,
+    callAvailability,
     checkedAt: new Date().toISOString(),
     source: "live-check",
     cacheTtlSeconds: CACHE_TTL_MS / 1000,

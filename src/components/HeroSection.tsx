@@ -149,30 +149,62 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             {dict.hero.bio}
           </p>
 
-          {/* Primary & Secondary Magnetic CTAs (Focused 2-Action Hierarchy) */}
+          {/* Conditional Primary & Secondary CTAs: Hide "Join LIVE" completely when offline! */}
           <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <a
-              id="hero-primary-live-cta"
-              href={liveCtaHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-bold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.75)]"
-            >
-              <Radio className="h-4.5 w-4.5" />
-              <span>
-                {isRoomLive ? dict.hero.joinRoomLiveCta : dict.hero.joinLiveCta}
-              </span>
-              <ExternalLink className="h-3.5 w-3.5 opacity-90" />
-            </a>
+            {isLive ? (
+              <>
+                <a
+                  id="hero-primary-live-cta"
+                  href={liveCtaHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-extrabold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.85)]"
+                >
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-white" />
+                  </span>
+                  <Radio className="h-4.5 w-4.5" />
+                  <span>
+                    {isRoomLive && !isDollyLive
+                      ? `🔴 LIVE NOW — ${dict.hero.joinRoomLiveCta}`
+                      : `🔴 LIVE NOW — ${dict.hero.joinLiveCta}`}
+                  </span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-90" />
+                </a>
 
-            <Link
-              id="hero-video-call-cta"
-              href="/call"
-              className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/25 bg-[#16121c]/80 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
-            >
-              <Video className="h-4.5 w-4.5 text-[#ff4d94]" />
-              <span>{ui.heroVideoCallCta}</span>
-            </Link>
+                <Link
+                  id="hero-video-call-cta"
+                  href="/call"
+                  className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/25 bg-[#16121c]/80 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
+                >
+                  <Video className="h-4.5 w-4.5 text-[#ff4d94]" />
+                  <span>{ui.heroVideoCallCta}</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  id="hero-video-call-cta"
+                  href="/call"
+                  className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-bold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.75)]"
+                >
+                  <Video className="h-4.5 w-4.5" />
+                  <span>{ui.heroVideoCallCta}</span>
+                </Link>
+
+                <a
+                  id="hero-tiktok-profile-cta"
+                  href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/25 bg-[#16121c]/80 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
+                >
+                  <span>{dict.links.items.tiktokProfile.title}</span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                </a>
+              </>
+            )}
           </div>
         </motion.div>
 

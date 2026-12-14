@@ -114,6 +114,13 @@ export function BeautyVideoCallStudio({
   const mediaCallRef = useRef<MediaConnection | null>(null);
   const dataConnRef = useRef<DataConnection | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const activeCallRoomIdRef = useRef<string | null>(null);
+  const silenceFallbackTimerRef = useRef<number | null>(null);
+  const pendingInterimRef = useRef<string>("");
+  const lastDispatchedTextRef = useRef<{ text: string; at: number }>({
+    text: "",
+    at: 0,
+  });
   const hasAutoConnectedRef = useRef(false);
   const captionBoxRef = useRef<HTMLDivElement>(null);
 
@@ -132,7 +139,7 @@ export function BeautyVideoCallStudio({
   const [swapPip, setSwapPip] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
 
-  // Two-Way Real-Time Translation Subtitles
+  // Strictly Ephemeral In-Memory Subtitles (NEVER saved to localStorage or DB!)
   const [subtitles, setSubtitles] = useState<LiveCallSubtitle[]>([]);
   const [interimText, setInterimText] = useState("");
   const [isListening, setIsListening] = useState(false);
@@ -147,15 +154,37 @@ export function BeautyVideoCallStudio({
 
   const peerDisplayName = role === "dolly" ? fanName : "VJ Dolly";
 
+  // Strict Zero-Leak Wipe Helper (called on call start, hangup, disconnect, refresh, unmount)
+  const wipeCaptions = useCallback(() => {
+    if (silenceFallbackTimerRef.current !== null) {
+      window.clearTimeout(silenceFallbackTimerRef.current);
+      silenceFallbackTimerRef.current = null;
+    }
+    pendingInterimRef.current = "";
+    lastDispatchedTextRef.current = { text: "", at: 0 };
+    setSubtitles([]);
+    setInterimText("");
+  }, []);
+
+  // Room-Isolated Subtitle Merge (drops any subtitle from a different callRoomId!)
   const mergeSubtitles = useCallback((incoming: LiveCallSubtitle[]) => {
     if (!incoming.length) return;
+    const currentRoomId = activeCallRoomIdRef.current;
+    const scoped = incoming.filter(
+      (item) =>
+        !currentRoomId ||
+        !item.callRoomId ||
+        item.callRoomId === currentRoomId
+    );
+    if (!scoped.length) return;
+
     setSubtitles((prev) => {
       const map = new Map<string, LiveCallSubtitle>();
       for (const item of prev) map.set(item.id, item);
-      for (const item of incoming) map.set(item.id, item);
+      for (const item of scoped) map.set(item.id, item);
       return Array.from(map.values())
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .slice(-24);
+        .slice(-16);
     });
   }, []);
 
@@ -165,6 +194,19 @@ export function BeautyVideoCallStudio({
       captionBoxRef.current.scrollTop = captionBoxRef.current.scrollHeight;
     }
   }, [subtitles.length, interimText]);
+
+  // Wipe ephemeral state on browser refresh/unload
+  useEffect(() => {
+    if (!open) return;
+    const handleUnload = () => {
+      wipeCaptions();
+      activeCallRoomIdRef.current = null;
+    };
+    window.addEventListener("beforeunload", handleUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleUnload);
+    };
+  }, [open, wipeCaptions]);
 
   // Call duration timer while connected
   useEffect(() => {
@@ -249,7 +291,6 @@ export function BeautyVideoCallStudio({
           },
         });
       } catch {
-        // Fallback 1: Relax portrait dimensions (e.g. desktop webcam)
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: targetFacing },
@@ -260,14 +301,12 @@ export function BeautyVideoCallStudio({
             },
           });
         } catch {
-          // Fallback 2: Basic video + audio
           try {
             stream = await navigator.mediaDevices.getUserMedia({
               video: true,
               audio: true,
             });
           } catch {
-            // Fallback 3: Video only with clear mic warning
             try {
               stream = await navigator.mediaDevices.getUserMedia({
                 video: true,
@@ -305,7 +344,7 @@ export function BeautyVideoCallStudio({
     [ui.callMediaBlockedErr, ui.callMicPermissionWarn]
   );
 
-  // Attach P2P DataChannel for instant <50ms bi-directional subtitles & hangup sync
+  // Attach P2P DataChannel for instant <50ms bi-directional room-scoped subtitles & hangup sync
   const attachDataConnection = useCallback(
     (conn: DataConnection) => {
       dataConnRef.current = conn;
@@ -313,22 +352,34 @@ export function BeautyVideoCallStudio({
         if (!raw || typeof raw !== "object") return;
         const payload = raw as {
           type?: string;
+          callRoomId?: string;
           subtitle?: LiveCallSubtitle;
         };
         if (payload.type === "subtitle" && payload.subtitle) {
+          if (
+            activeCallRoomIdRef.current &&
+            payload.callRoomId &&
+            payload.callRoomId !== activeCallRoomIdRef.current
+          ) {
+            return; // Ignore any mismatched room packet!
+          }
           mergeSubtitles([payload.subtitle]);
         } else if (payload.type === "end") {
+          wipeCaptions();
+          activeCallRoomIdRef.current = null;
           setCallState("ended");
           setRemoteConnected(false);
         }
       });
     },
-    [mergeSubtitles]
+    [mergeSubtitles, wipeCaptions]
   );
 
-  // Connect PeerJS Video + Audio + DataChannel automatically (like LINE / IG Call)
+  // Connect PeerJS Video + Audio + DataChannel automatically inside a unique single-use callRoomId (UUID v4)
   const connectLiveCall = useCallback(
     async (stream: MediaStream) => {
+      wipeCaptions();
+      activeCallRoomIdRef.current = null;
       setCallState("connecting");
       setRemoteConnected(false);
       setAudioBlocked(false);
@@ -348,13 +399,15 @@ export function BeautyVideoCallStudio({
       }
 
       try {
-        // 1. Check whether the other party is already ringing with a live PeerJS ID
+        // 1. Check whether the other party is already ringing with a unique callRoomId & live PeerJS ID
         const checkRes = await fetch(
           `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
           { cache: "no-store" }
         );
         const checkData = (await checkRes.json()) as {
           callSession?: {
+            callId?: string;
+            callRoomId?: string;
             status?: string;
             initiatedBy?: "fan" | "dolly";
             callerPeerId?: string;
@@ -369,6 +422,7 @@ export function BeautyVideoCallStudio({
             (role === "fan" && sess.initiatedBy === "dolly"))
             ? sess.callerPeerId
             : null;
+        const incomingRoomId = sess?.callRoomId ?? sess?.callId ?? null;
 
         // 2. Open PeerJS WebSocket Signaling with Multi-STUN + TURN Relay
         const { Peer: PeerCtor } = await import("peerjs");
@@ -399,19 +453,24 @@ export function BeautyVideoCallStudio({
             attachRemoteStream(remoteStream);
           });
           incomingCall.on("close", () => {
+            wipeCaptions();
+            activeCallRoomIdRef.current = null;
             setRemoteConnected(false);
             setCallState("ended");
           });
         });
 
-        // Handle incoming P2P DataChannel for instant 2-way subtitles
+        // Handle incoming P2P DataChannel for instant room-scoped 2-way subtitles
         peer.on("connection", (conn) => {
           attachDataConnection(conn);
         });
 
         peer.on("open", async (openedId) => {
           if (incomingCallerPeerId) {
-            // ANSWERING an incoming call -> Dial caller directly!
+            // ANSWERING an incoming call -> Bind to caller's unique callRoomId!
+            if (incomingRoomId) {
+              activeCallRoomIdRef.current = incomingRoomId;
+            }
             setCallState("active");
 
             const mediaCall = peer.call(incomingCallerPeerId, stream);
@@ -420,6 +479,8 @@ export function BeautyVideoCallStudio({
               attachRemoteStream(remoteStream);
             });
             mediaCall.on("close", () => {
+              wipeCaptions();
+              activeCallRoomIdRef.current = null;
               setRemoteConnected(false);
               setCallState("ended");
             });
@@ -429,7 +490,7 @@ export function BeautyVideoCallStudio({
             });
             attachDataConnection(dataConn);
 
-            await fetch(`${apiBase}/api/call`, {
+            const acceptRes = await fetch(`${apiBase}/api/call`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -443,12 +504,16 @@ export function BeautyVideoCallStudio({
                 speaker: role,
                 peerId: openedId,
               }),
-            }).catch(() => {});
+            }).catch(() => null);
+            if (acceptRes?.ok) {
+              const d = (await acceptRes.json()) as { callRoomId?: string };
+              if (d.callRoomId) activeCallRoomIdRef.current = d.callRoomId;
+            }
           } else {
-            // INITIATING a new call -> Register PeerJS ID & Ring peer!
+            // INITIATING a new call -> Server mints a fresh single-use UUID v4 callRoomId!
             setCallState("ringing");
 
-            await fetch(`${apiBase}/api/call`, {
+            const reqRes = await fetch(`${apiBase}/api/call`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -462,7 +527,11 @@ export function BeautyVideoCallStudio({
                 speaker: role,
                 peerId: openedId,
               }),
-            }).catch(() => {});
+            }).catch(() => null);
+            if (reqRes?.ok) {
+              const d = (await reqRes.json()) as { callRoomId?: string };
+              if (d.callRoomId) activeCallRoomIdRef.current = d.callRoomId;
+            }
           }
         });
       } catch {
@@ -478,16 +547,19 @@ export function BeautyVideoCallStudio({
       fanLang,
       fanName,
       role,
+      wipeCaptions,
     ]
   );
 
-  // Auto-request Camera + Mic & auto-start PeerJS Call immediately on open
+  // Auto-request Camera + Mic & auto-start PeerJS Call immediately on open (wiping history on open & close!)
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     hasAutoConnectedRef.current = false;
 
     const init = async () => {
+      wipeCaptions();
+      activeCallRoomIdRef.current = null;
       const stream = await acquireMedia("user");
       if (cancelled) {
         stream?.getTracks().forEach((t) => t.stop());
@@ -509,6 +581,8 @@ export function BeautyVideoCallStudio({
 
     return () => {
       cancelled = true;
+      wipeCaptions();
+      activeCallRoomIdRef.current = null;
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
@@ -538,14 +612,40 @@ export function BeautyVideoCallStudio({
       setCallState("connecting");
       setCallSeconds(0);
     };
-  }, [acquireMedia, autoConnect, bindLocalVideoElement, connectLiveCall, open]);
+  }, [
+    acquireMedia,
+    autoConnect,
+    bindLocalVideoElement,
+    connectLiveCall,
+    open,
+    wipeCaptions,
+  ]);
 
-  // Translate & broadcast spoken subtitle BOTH via Server (PostgreSQL) AND PeerJS DataChannel (<50ms)
+  // Translate & broadcast ephemeral spoken subtitle scoped strictly to activeCallRoomId
   const publishSubtitle = useCallback(
     async (spokenText: string) => {
       const clean = spokenText.trim();
       if (!clean) return;
+
+      // Deduplicate identical phrase dispatched by 2.5s silence timer + immediate isFinal
+      const nowMs = Date.now();
+      if (
+        lastDispatchedTextRef.current.text === clean &&
+        nowMs - lastDispatchedTextRef.current.at < 3500
+      ) {
+        return;
+      }
+      lastDispatchedTextRef.current = { text: clean, at: nowMs };
+
+      if (silenceFallbackTimerRef.current !== null) {
+        window.clearTimeout(silenceFallbackTimerRef.current);
+        silenceFallbackTimerRef.current = null;
+      }
+      pendingInterimRef.current = "";
+      setInterimText("");
       setIsTranslating(true);
+
+      const roomId = activeCallRoomIdRef.current ?? undefined;
 
       try {
         const res = await fetch(`${apiBase}/api/call`, {
@@ -558,6 +658,7 @@ export function BeautyVideoCallStudio({
             action: "subtitle",
             fanId,
             fanLang,
+            callRoomId: roomId,
             speaker: role,
             text: clean,
             sourceLang: speakerLang,
@@ -567,14 +668,19 @@ export function BeautyVideoCallStudio({
 
         if (res.ok) {
           const data = (await res.json()) as {
+            callRoomId?: string;
             subtitle?: LiveCallSubtitle;
             subtitles?: LiveCallSubtitle[];
           };
+          if (data.callRoomId && !activeCallRoomIdRef.current) {
+            activeCallRoomIdRef.current = data.callRoomId;
+          }
           if (data.subtitle) {
             mergeSubtitles([data.subtitle]);
             if (dataConnRef.current?.open) {
               dataConnRef.current.send({
                 type: "subtitle",
+                callRoomId: activeCallRoomIdRef.current ?? data.callRoomId,
                 subtitle: data.subtitle,
               });
             }
@@ -582,7 +688,7 @@ export function BeautyVideoCallStudio({
           if (data.subtitles) mergeSubtitles(data.subtitles);
         }
       } catch {
-        // Backup polling handles transient glitches
+        // Transient network hiccup ignored
       } finally {
         setIsTranslating(false);
       }
@@ -599,9 +705,18 @@ export function BeautyVideoCallStudio({
     ]
   );
 
-  // Automatic Continuous Speech-to-Text for Two-Way Live Translation
+  // Android-Hardened Continuous Speech-to-Text:
+  // - Explicit BCP-47 locale binding (all 13 languages)
+  // - 200ms auto-restart on BOTH `onend` and `onerror` while call is active & unmuted
+  // - Immediate translation on `isFinal` + 2.5s silence fallback timer on `interimResults`!
+  const isCallActive = open && cameraReady && micOn && callState !== "ended";
+
   useEffect(() => {
-    if (!open || !cameraReady || !micOn || callState === "ended") {
+    if (!isCallActive) {
+      if (silenceFallbackTimerRef.current !== null) {
+        window.clearTimeout(silenceFallbackTimerRef.current);
+        silenceFallbackTimerRef.current = null;
+      }
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
@@ -641,6 +756,20 @@ export function BeautyVideoCallStudio({
     rec.interimResults = true;
     rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
 
+    const scheduleRestart = () => {
+      if (!active) return;
+      if (restartTimer !== null) window.clearTimeout(restartTimer);
+      restartTimer = window.setTimeout(() => {
+        if (!active) return;
+        try {
+          rec.lang = SPEECH_LOCALE_MAP[speakerLang] ?? "en-US";
+          rec.start();
+        } catch {
+          // Ignore if already started; next cycle recovers
+        }
+      }, 200);
+    };
+
     rec.onstart = () => {
       if (active) setIsListening(true);
     };
@@ -650,52 +779,80 @@ export function BeautyVideoCallStudio({
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const chunk = event.results[i][0]?.transcript ?? "";
         if (event.results[i].isFinal) {
+          if (silenceFallbackTimerRef.current !== null) {
+            window.clearTimeout(silenceFallbackTimerRef.current);
+            silenceFallbackTimerRef.current = null;
+          }
+          pendingInterimRef.current = "";
           setInterimText("");
           void publishSubtitle(chunk);
         } else {
           interim += chunk;
         }
       }
-      setInterimText(interim);
+
+      const trimmedInterim = interim.trim();
+      setInterimText(trimmedInterim);
+
+      // 2.5-second silence fallback timer so Android Chrome ALWAYS delivers Thai subtitles
+      // even when the Android Speech engine drops `isFinal`!
+      if (trimmedInterim) {
+        pendingInterimRef.current = trimmedInterim;
+        if (silenceFallbackTimerRef.current !== null) {
+          window.clearTimeout(silenceFallbackTimerRef.current);
+        }
+        silenceFallbackTimerRef.current = window.setTimeout(() => {
+          const phraseToFlush = pendingInterimRef.current.trim();
+          if (phraseToFlush && active) {
+            pendingInterimRef.current = "";
+            setInterimText("");
+            void publishSubtitle(phraseToFlush);
+          }
+        }, 2500);
+      }
     };
 
     rec.onerror = (ev) => {
+      setIsListening(false);
       if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-        setIsListening(false);
         setSpeechSupported(false);
         active = false;
+        return;
       }
+      // Recover seamlessly from Android Chrome `no-speech`, `aborted`, or `network` dropouts after 200ms
+      scheduleRestart();
     };
 
     rec.onend = () => {
       setIsListening(false);
-      if (active) {
-        restartTimer = window.setTimeout(() => {
-          if (!active) return;
-          try {
-            rec.start();
-          } catch {
-            // Browser temporarily locked audio focus; next retry will pick up
-          }
-        }, 450);
+      // Flush any trailing interim phrase if Android ended recognition abruptly
+      const trailing = pendingInterimRef.current.trim();
+      if (trailing && active) {
+        pendingInterimRef.current = "";
+        setInterimText("");
+        void publishSubtitle(trailing);
       }
+      scheduleRestart();
     };
 
-    // Short delay so WebRTC audio track binds cleanly before starting STT
     const bootTimer = window.setTimeout(() => {
       if (!active) return;
       try {
         rec.start();
         recognitionRef.current = rec;
       } catch {
-        setSpeechSupported(false);
+        scheduleRestart();
       }
-    }, 600);
+    }, 350);
 
     return () => {
       active = false;
       window.clearTimeout(bootTimer);
       if (restartTimer !== null) window.clearTimeout(restartTimer);
+      if (silenceFallbackTimerRef.current !== null) {
+        window.clearTimeout(silenceFallbackTimerRef.current);
+        silenceFallbackTimerRef.current = null;
+      }
       try {
         rec.stop();
       } catch {
@@ -704,22 +861,25 @@ export function BeautyVideoCallStudio({
       recognitionRef.current = null;
       setIsListening(false);
     };
-  }, [callState, cameraReady, micOn, open, publishSubtitle, speakerLang]);
+  }, [isCallActive, publishSubtitle, speakerLang]);
 
-  // Guaranteed Cloud DB backup polling every 1.2s for 2-way subtitles & hangup sync
+  // Room-Scoped Ephemeral Backup Polling every 1.2s (NEVER leaks past calls!)
   useEffect(() => {
     if (!open) return;
     let active = true;
 
     const poll = async () => {
       try {
+        const roomParam = activeCallRoomIdRef.current
+          ? `&callRoomId=${encodeURIComponent(activeCallRoomIdRef.current)}`
+          : "";
         const res = await fetch(
-          `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}`,
+          `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}${roomParam}`,
           { cache: "no-store" }
         );
         if (!res.ok || !active) return;
         const data = (await res.json()) as {
-          callSession?: { status?: string } | null;
+          callSession?: { status?: string; callRoomId?: string } | null;
           subtitles?: LiveCallSubtitle[];
         };
 
@@ -731,6 +891,8 @@ export function BeautyVideoCallStudio({
           data.callSession?.status === "ended" &&
           (callState === "ringing" || callState === "active")
         ) {
+          wipeCaptions();
+          activeCallRoomIdRef.current = null;
           setCallState("ended");
           setRemoteConnected(false);
         }
@@ -746,7 +908,7 @@ export function BeautyVideoCallStudio({
       window.clearTimeout(initId);
       window.clearInterval(id);
     };
-  }, [apiBase, callState, fanId, mergeSubtitles, open]);
+  }, [apiBase, callState, fanId, mergeSubtitles, open, wipeCaptions]);
 
   // 1. Toggle Mic (Mute / Unmute)
   const toggleMic = () => {
@@ -794,13 +956,16 @@ export function BeautyVideoCallStudio({
     });
   };
 
-  // 4. End Call cleanly
+  // 4. End Call cleanly + IMMEDIATELY wipe ephemeral captions on both sides!
   const handleEndCall = () => {
+    const endingRoomId = activeCallRoomIdRef.current ?? undefined;
     if (dataConnRef.current?.open) {
-      dataConnRef.current.send({ type: "end" });
+      dataConnRef.current.send({ type: "end", callRoomId: endingRoomId });
     }
     mediaCallRef.current?.close();
     peerRef.current?.destroy();
+    wipeCaptions();
+    activeCallRoomIdRef.current = null;
     setCallState("ended");
     setRemoteConnected(false);
 
@@ -810,7 +975,12 @@ export function BeautyVideoCallStudio({
         "Content-Type": "application/json",
         ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
       },
-      body: JSON.stringify({ action: "end", fanId, speaker: role }),
+      body: JSON.stringify({
+        action: "end",
+        fanId,
+        callRoomId: endingRoomId,
+        speaker: role,
+      }),
     }).catch(() => {});
 
     onClose();
@@ -892,14 +1062,14 @@ export function BeautyVideoCallStudio({
           }
         />
 
-        {/* Soft Top & Bottom Gradient Scrims for Legibility (Never blocks faces) */}
+        {/* Soft Top & Bottom Gradient Scrims for Legibility */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-20 h-28 bg-gradient-to-b from-black/75 via-black/30 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-72 bg-gradient-to-t from-black/90 via-black/55 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-80 bg-gradient-to-t from-black/92 via-black/60 to-transparent"
         />
 
         {/* Clean Top Call Header (Peer Name + Live Status) */}
@@ -973,7 +1143,7 @@ export function BeautyVideoCallStudio({
           </div>
         )}
 
-        {/* Bottom Dock: Live 2-Way Subtitles + Clean 4-Button Native Controls */}
+        {/* Bottom Dock: Live 2-Way Ephemeral Subtitles + Clean 4-Button Native Controls */}
         <div
           className="absolute inset-x-0 bottom-0 z-30 flex flex-col gap-3 px-4 pt-2"
           style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
@@ -1006,14 +1176,13 @@ export function BeautyVideoCallStudio({
             {(visibleCaptions.length > 0 || interimText) && (
               <div
                 ref={captionBoxRef}
-                className="max-h-36 space-y-1.5 overflow-y-auto rounded-2xl border border-white/15 bg-black/70 px-3.5 py-2.5 backdrop-blur-md"
+                className="max-h-44 space-y-2 overflow-y-auto rounded-2xl border border-white/18 bg-black/75 px-4 py-3 backdrop-blur-md"
               >
                 {visibleCaptions.map((item) => {
                   const isMine = item.speaker === role;
                   const sameLine =
                     item.sourceLang === item.targetLang ||
                     item.translatedText.trim() === item.originalText.trim();
-                  // Show the viewer's language prominently as primary line!
                   const primaryLine = isMine
                     ? item.originalText
                     : item.translatedText;
@@ -1025,7 +1194,13 @@ export function BeautyVideoCallStudio({
 
                   return (
                     <div key={item.id} className="leading-snug" dir="auto">
-                      <p className="text-sm font-bold text-white drop-shadow">
+                      <p
+                        className={`font-extrabold text-white drop-shadow ${
+                          role === "dolly" && !isMine
+                            ? "text-base sm:text-lg"
+                            : "text-sm sm:text-base"
+                        }`}
+                      >
                         <span
                           className={`mr-1.5 text-[11px] font-extrabold uppercase ${
                             item.speaker === "dolly"
@@ -1038,7 +1213,8 @@ export function BeautyVideoCallStudio({
                         {primaryLine}
                       </p>
                       {!sameLine && (
-                        <p className="text-[11px] text-white/75" dir="auto">
+                        <p className="mt-0.5 text-xs text-white/75" dir="auto">
+                          {isMine && role === "dolly" ? "→ " : ""}
                           {secondaryLine}
                         </p>
                       )}
@@ -1047,10 +1223,7 @@ export function BeautyVideoCallStudio({
                 })}
 
                 {interimText && (
-                  <p
-                    className="text-xs italic text-[#ffd6e9]/90"
-                    dir="auto"
-                  >
+                  <p className="text-xs italic text-[#ffd6e9]/90" dir="auto">
                     {interimText}…
                   </p>
                 )}

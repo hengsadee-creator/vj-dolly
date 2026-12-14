@@ -75,7 +75,7 @@ export function Footer() {
               </a>
             )}
             <a
-              href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`}
+              href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}`}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full border border-[#ffb6d9]/18 bg-[#15111c]/80 px-3.5 py-2 text-xs font-semibold text-[#ffd6e9] transition-colors hover:border-[#ff4d94]/50 hover:text-white"

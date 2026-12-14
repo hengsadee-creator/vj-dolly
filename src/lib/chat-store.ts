@@ -23,6 +23,7 @@ export interface PrivateChatMessage {
 
 export interface LiveCallSubtitle {
   id: string;
+  callRoomId?: string;
   speaker: "fan" | "dolly";
   originalText: string;
   translatedText: string;
@@ -33,6 +34,7 @@ export interface LiveCallSubtitle {
 
 export interface VideoCallSession {
   callId: string;
+  callRoomId?: string;
   fanId: string;
   initiatedBy?: "fan" | "dolly";
   callerPeerId?: string;
@@ -55,9 +57,14 @@ export interface PrivateFanThread {
   lastActivityAt: string;
 }
 
+export type CallAvailabilityMode = "online" | "busy" | "offline";
+
 export interface DollyPortalAdminSettings {
   adminPin: string;
   liveOverride: "auto" | "live_dolly" | "live_room" | "offline";
+  manualDollyLive?: boolean;
+  manualRoomLive?: boolean;
+  callAvailability?: CallAvailabilityMode;
   announcement?: string;
   updatedAt: string;
 }
@@ -81,7 +88,7 @@ export async function getAdminSettings(): Promise<DollyPortalAdminSettings> {
     process.env.DOLLY_LIVE_OVERRIDE?.trim().toLowerCase() || "auto"
   ) as DollyPortalAdminSettings["liveOverride"];
 
-  return readCloudDoc<DollyPortalAdminSettings>(SETTINGS_DOC_KEY, {
+  const stored = await readCloudDoc<DollyPortalAdminSettings>(SETTINGS_DOC_KEY, {
     adminPin: defaultPin,
     liveOverride:
       defaultOverride === "live_dolly" ||
@@ -89,12 +96,34 @@ export async function getAdminSettings(): Promise<DollyPortalAdminSettings> {
       defaultOverride === "offline"
         ? defaultOverride
         : "auto",
+    manualDollyLive: false,
+    manualRoomLive: false,
+    callAvailability: "online",
     updatedAt: new Date().toISOString(),
   });
+
+  return {
+    ...stored,
+    manualDollyLive:
+      stored.manualDollyLive ?? stored.liveOverride === "live_dolly",
+    manualRoomLive:
+      stored.manualRoomLive ?? stored.liveOverride === "live_room",
+    callAvailability: stored.callAvailability ?? "online",
+  };
 }
 
 export async function updateAdminSettings(
-  patch: Partial<Pick<DollyPortalAdminSettings, "adminPin" | "liveOverride" | "announcement">>
+  patch: Partial<
+    Pick<
+      DollyPortalAdminSettings,
+      | "adminPin"
+      | "liveOverride"
+      | "manualDollyLive"
+      | "manualRoomLive"
+      | "callAvailability"
+      | "announcement"
+    >
+  >
 ): Promise<DollyPortalAdminSettings> {
   const current = await getAdminSettings();
   const next: DollyPortalAdminSettings = {
@@ -103,11 +132,38 @@ export async function updateAdminSettings(
       ? { adminPin: patch.adminPin.trim().slice(0, 24) }
       : {}),
     ...(patch.liveOverride ? { liveOverride: patch.liveOverride } : {}),
+    ...(typeof patch.manualDollyLive === "boolean"
+      ? { manualDollyLive: patch.manualDollyLive }
+      : {}),
+    ...(typeof patch.manualRoomLive === "boolean"
+      ? { manualRoomLive: patch.manualRoomLive }
+      : {}),
+    ...(patch.callAvailability
+      ? { callAvailability: patch.callAvailability }
+      : {}),
     ...(patch.announcement !== undefined
       ? { announcement: patch.announcement.slice(0, 180) }
       : {}),
     updatedAt: new Date().toISOString(),
   };
+
+  // Keep legacy liveOverride consistent when independent switches are toggled
+  if (
+    typeof patch.manualDollyLive === "boolean" ||
+    typeof patch.manualRoomLive === "boolean"
+  ) {
+    if (next.manualDollyLive) {
+      next.liveOverride = "live_dolly";
+    } else if (next.manualRoomLive) {
+      next.liveOverride = "live_room";
+    } else {
+      next.liveOverride = "auto";
+    }
+  } else if (patch.liveOverride) {
+    next.manualDollyLive = patch.liveOverride === "live_dolly";
+    next.manualRoomLive = patch.liveOverride === "live_room";
+  }
+
   await writeCloudDoc(SETTINGS_DOC_KEY, next);
   return next;
 }
@@ -136,9 +192,10 @@ export async function savePrivateThread(
     callSession: thread.callSession
       ? {
           ...thread.callSession,
-          subtitles: thread.callSession.subtitles.slice(-40),
-          fanCandidates: thread.callSession.fanCandidates.slice(-30),
-          dollyCandidates: thread.callSession.dollyCandidates.slice(-30),
+          // Strictly NEVER persist live call transcripts to the database
+          subtitles: [],
+          fanCandidates: thread.callSession.fanCandidates.slice(-10),
+          dollyCandidates: thread.callSession.dollyCandidates.slice(-10),
         }
       : undefined,
   };

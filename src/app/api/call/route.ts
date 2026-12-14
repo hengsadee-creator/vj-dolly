@@ -2,9 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupportedLang } from "@/i18n/types";
 import {
-  appendCallSubtitle,
   clearCallSubtitles,
-  getCallSubtitles,
   getPrivateThread,
   savePrivateThread,
   verifyAdminPin,
@@ -18,19 +16,76 @@ import { sendFanPersonalPush } from "@/lib/web-push";
 export const dynamic = "force-dynamic";
 
 const SAFE_FAN_ID = /^[a-zA-Z0-9:_-]{4,80}$/;
+const SAFE_ROOM_ID = /^[a-zA-Z0-9_-]{8,80}$/;
+const EPHEMERAL_ROOM_TTL_MS = 15 * 60 * 1000;
+
+// Strictly ephemeral in-memory caption buffer keyed ONLY by unique single-use callRoomId (UUID v4).
+// NEVER persisted to PostgreSQL or shared across callers/sessions.
+const ephemeralRoomCaptions = new Map<
+  string,
+  { expiresAt: number; items: LiveCallSubtitle[] }
+>();
+
+function pruneExpiredRooms() {
+  const now = Date.now();
+  for (const [key, entry] of ephemeralRoomCaptions.entries()) {
+    if (entry.expiresAt <= now) {
+      ephemeralRoomCaptions.delete(key);
+    }
+  }
+}
+
+function appendEphemeralSubtitle(
+  callRoomId: string,
+  sub: LiveCallSubtitle
+): LiveCallSubtitle[] {
+  pruneExpiredRooms();
+  const prev = ephemeralRoomCaptions.get(callRoomId)?.items ?? [];
+  const next = [...prev, sub].slice(-20);
+  ephemeralRoomCaptions.set(callRoomId, {
+    expiresAt: Date.now() + EPHEMERAL_ROOM_TTL_MS,
+    items: next,
+  });
+  return next;
+}
+
+function readEphemeralSubtitles(callRoomId?: string): LiveCallSubtitle[] {
+  if (!callRoomId || !SAFE_ROOM_ID.test(callRoomId)) return [];
+  pruneExpiredRooms();
+  return ephemeralRoomCaptions.get(callRoomId)?.items ?? [];
+}
+
+function wipeEphemeralRoom(callRoomId?: string) {
+  if (!callRoomId) return;
+  ephemeralRoomCaptions.delete(callRoomId);
+}
 
 export async function GET(req: NextRequest) {
   const fanId = req.nextUrl.searchParams.get("fanId")?.trim() ?? "";
+  const requestedRoomId =
+    req.nextUrl.searchParams.get("callRoomId")?.trim() ?? "";
+
   if (!SAFE_FAN_ID.test(fanId)) {
     return NextResponse.json({ error: "Invalid fanId" }, { status: 400 });
   }
-  const [thread, subtitles] = await Promise.all([
-    getPrivateThread(fanId),
-    getCallSubtitles(fanId),
-  ]);
+
+  const thread = await getPrivateThread(fanId);
+  const sess = thread?.callSession ?? null;
+  const activeRoomId = sess?.callRoomId ?? sess?.callId;
+
+  // Strict 1-on-1 Room Isolation:
+  // ONLY return ephemeral subtitles if the call is live/ringing AND callRoomId matches the exact active room.
+  const canReadCaptions = Boolean(
+    sess &&
+      (sess.status === "ringing" || sess.status === "active") &&
+      activeRoomId &&
+      requestedRoomId &&
+      requestedRoomId === activeRoomId
+  );
+
   return NextResponse.json({
-    callSession: thread?.callSession ?? null,
-    subtitles,
+    callSession: sess,
+    subtitles: canReadCaptions ? readEphemeralSubtitles(activeRoomId) : [],
   });
 }
 
@@ -44,6 +99,7 @@ export async function POST(req: NextRequest) {
       fanLang?: SupportedLang;
       provider?: string;
       peerId?: string;
+      callRoomId?: string;
       speaker?: "fan" | "dolly";
       text?: string;
       sourceLang?: SupportedLang;
@@ -78,7 +134,6 @@ export async function POST(req: NextRequest) {
       lastActivityAt: now,
     };
 
-    // Always keep fan profile metadata up to date when provided by caller
     if (body.fanLang) {
       baseThread.fan.lang = body.fanLang;
       baseThread.fan.updatedAt = now;
@@ -91,7 +146,7 @@ export async function POST(req: NextRequest) {
       baseThread.fan.avatar = body.fanAvatar;
     }
 
-    // 1. Atomic live translated subtitle (two-way synced over PostgreSQL backup + PeerJS DataChannel)
+    // 1. Ephemeral 1-on-1 Live Subtitle Translation (STRICTLY in-memory per callRoomId, NEVER saved to DB!)
     if (body.action === "subtitle" && body.text?.trim()) {
       const speaker = body.speaker === "dolly" ? "dolly" : "fan";
       const sourceLang: SupportedLang =
@@ -102,9 +157,15 @@ export async function POST(req: NextRequest) {
         body.targetLang ??
         (speaker === "dolly" ? baseThread.fan.lang ?? "en" : "th");
 
+      const roomId =
+        (body.callRoomId && SAFE_ROOM_ID.test(body.callRoomId)
+          ? body.callRoomId
+          : baseThread.callSession?.callRoomId ??
+            baseThread.callSession?.callId) || crypto.randomUUID();
+
       const cleanText = body.text.trim().slice(0, 400);
 
-      // Thai-to-Thai (or same-language) bypass — no unnecessary translation call!
+      // Thai-to-Thai (or same-language) bypass
       let translatedText = cleanText;
       if (sourceLang !== targetLang) {
         const tr = await translateText({
@@ -117,6 +178,7 @@ export async function POST(req: NextRequest) {
 
       const sub: LiveCallSubtitle = {
         id: `sub_${crypto.randomBytes(5).toString("hex")}`,
+        callRoomId: roomId,
         speaker,
         originalText: cleanText,
         translatedText,
@@ -125,19 +187,27 @@ export async function POST(req: NextRequest) {
         createdAt: now,
       };
 
-      const subtitles = await appendCallSubtitle(fanId, sub);
+      const subtitles = appendEphemeralSubtitle(roomId, sub);
       return NextResponse.json({
         ok: true,
+        callRoomId: roomId,
         subtitle: sub,
         subtitles,
       });
     }
 
-    // 2. Request outgoing call (registers caller's live PeerJS ID & rings peer!)
+    // 2. Request outgoing call -> Generate unique single-use UUID v4 callRoomId & wipe any old room!
     if (body.action === "request") {
+      const previousRoomId =
+        baseThread.callSession?.callRoomId ?? baseThread.callSession?.callId;
+      wipeEphemeralRoom(previousRoomId);
+
       const caller = body.speaker === "dolly" ? "dolly" : "fan";
+      const callRoomId = crypto.randomUUID();
+
       baseThread.callSession = {
-        callId: `call_${crypto.randomBytes(5).toString("hex")}`,
+        callId: callRoomId,
+        callRoomId,
         fanId,
         initiatedBy: caller,
         callerPeerId: body.peerId?.trim().slice(0, 120),
@@ -179,41 +249,68 @@ export async function POST(req: NextRequest) {
       } else {
         await notifyTelegramAdmins({
           title: `📹 ${baseThread.fan.name} (${baseThread.fan.lang.toUpperCase()}) กำลังวิดีโอคอลหาดอลลี่!`,
-          body: "แตะปุ่มด้านล่างเพื่อเปิดหน้า Admin รับสายวิดีโอคอลสดพร้อมแปลภาษา 2 ทางทันที",
-          url: `${siteUrl}/admin`,
-          buttonLabel: "📹 เปิดหน้า Admin รับสาย",
+          body: "แตะปุ่มด้านล่างเพื่อเปิดแอป Dolly VJ Studio รับสายวิดีโอคอลสดพร้อมแปลไทยทันที",
+          url: `${siteUrl}/vj-app`,
+          buttonLabel: "📹 เปิด Dolly VJ Studio รับสาย",
         }).catch(() => {});
       }
 
-      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
+      return NextResponse.json({
+        ok: true,
+        callRoomId,
+        callSession: baseThread.callSession,
+      });
     }
 
-    // 3. Accept incoming call (registers callee PeerJS ID & marks call active!)
+    // 3. Accept incoming call -> binds callee to exact unique callRoomId
     if (body.action === "accept" && baseThread.callSession) {
+      const roomId =
+        baseThread.callSession.callRoomId ??
+        baseThread.callSession.callId ??
+        crypto.randomUUID();
+
       baseThread.callSession = {
         ...baseThread.callSession,
+        callRoomId: roomId,
         status: "active",
         calleePeerId: body.peerId?.trim().slice(0, 120),
         updatedAt: now,
+        subtitles: [],
       };
       baseThread.lastActivityAt = now;
       await savePrivateThread(baseThread);
-      return NextResponse.json({ ok: true, callSession: baseThread.callSession });
+      return NextResponse.json({
+        ok: true,
+        callRoomId: roomId,
+        callSession: baseThread.callSession,
+      });
     }
 
-    // 4. End call cleanly
+    // 4. End call -> Immediately wipe ALL ephemeral room subtitles so zero history leaks!
     if (body.action === "end" && baseThread.callSession) {
+      const roomId =
+        baseThread.callSession.callRoomId ?? baseThread.callSession.callId;
+      wipeEphemeralRoom(roomId);
+      if (body.callRoomId) wipeEphemeralRoom(body.callRoomId);
+
       baseThread.callSession = {
         ...baseThread.callSession,
         status: "ended",
         updatedAt: now,
+        subtitles: [],
       };
-      await savePrivateThread(baseThread);
+      await Promise.all([
+        savePrivateThread(baseThread),
+        clearCallSubtitles(fanId),
+      ]);
       return NextResponse.json({ ok: true, callSession: baseThread.callSession });
     }
 
     // 5. Clear call session from queue (Admin only)
     if (body.action === "clear") {
+      const roomId =
+        baseThread.callSession?.callRoomId ?? baseThread.callSession?.callId;
+      wipeEphemeralRoom(roomId);
       baseThread.callSession = undefined;
       await Promise.all([
         savePrivateThread(baseThread),

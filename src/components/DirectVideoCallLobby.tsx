@@ -29,13 +29,43 @@ import {
   type MediaCheckIssue,
 } from "./MediaPermissionGuideCard";
 
+import { usePortal } from "./PortalShell";
+
+const AVAILABILITY_LABEL: Record<
+  "online" | "busy" | "offline",
+  { en: string; th: string; dot: string; badgeClass: string }
+> = {
+  online: {
+    en: "Dolly is Online — Ready for 1-on-1 Call",
+    th: "ดอลลี่ออนไลน์ — พร้อมรับสายวิดีโอคอล",
+    dot: "bg-emerald-400",
+    badgeClass: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
+  },
+  busy: {
+    en: "Dolly is Busy on Another Call — Queue Open",
+    th: "ดอลลี่กำลังติดสายอื่น — กดต่อคิวไว้ได้เลย",
+    dot: "bg-amber-400",
+    badgeClass: "border-amber-400/40 bg-amber-500/15 text-amber-200",
+  },
+  offline: {
+    en: "Dolly is Currently Offline / Resting",
+    th: "ตอนนี้ดอลลี่พักผ่อนอยู่ (ออฟไลน์)",
+    dot: "bg-zinc-400",
+    badgeClass: "border-white/20 bg-white/10 text-[#cbb6c2]",
+  },
+};
+
 export function DirectVideoCallLobby() {
   const router = useRouter();
   const { user, effectiveFanId, updateProfile } = useAuth();
   const { lang, setLanguage } = useLanguage();
+  const { liveStatus } = usePortal();
   const ui = getPortalUiCopy(lang);
   const inAppCopy = getInAppBrowserCopy(lang);
   const inApp = useInAppBrowserDetector("/call");
+  const avail =
+    AVAILABILITY_LABEL[liveStatus.callAvailability ?? "online"] ??
+    AVAILABILITY_LABEL.online;
 
   const [nickname, setNickname] = useState(
     () => (user?.name && user.name !== "Dolly's Fan" ? user.name : "")
@@ -193,12 +223,23 @@ export function DirectVideoCallLobby() {
                 />
               </div>
               <span className="absolute right-1 bottom-1 flex h-4 w-4">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-4 w-4 rounded-full border-2 border-[#121016] bg-emerald-400" />
+                {liveStatus.callAvailability === "online" && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span
+                  className={`relative inline-flex h-4 w-4 rounded-full border-2 border-[#121016] ${avail.dot}`}
+                />
               </span>
             </div>
 
-            <p className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.24em] text-[#ff4d94] uppercase">
+            <div
+              className={`mt-3.5 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-bold ${avail.badgeClass}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${avail.dot}`} />
+              <span>{lang === "th" ? avail.th : avail.en}</span>
+            </div>
+
+            <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.24em] text-[#ff4d94] uppercase">
               <Sparkles className="h-3.5 w-3.5" />
               <span>{ui.callLobbyEyebrow}</span>
             </p>

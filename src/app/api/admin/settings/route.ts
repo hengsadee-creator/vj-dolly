@@ -3,6 +3,7 @@ import {
   getAdminSettings,
   updateAdminSettings,
   verifyAdminPin,
+  type CallAvailabilityMode,
 } from "@/lib/chat-store";
 import { listFanSubscriptions } from "@/lib/push-store";
 import { countRegisteredAccounts } from "@/lib/user-accounts";
@@ -11,6 +12,7 @@ import {
   broadcastTelegramLive,
   getTelegramStats,
 } from "@/lib/telegram";
+import { invalidateLiveStatusCache } from "@/lib/tiktok-live";
 import {
   broadcastCustomNotification,
   broadcastLiveNotification,
@@ -34,6 +36,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     liveOverride: settings.liveOverride,
+    manualDollyLive: Boolean(settings.manualDollyLive),
+    manualRoomLive: Boolean(settings.manualRoomLive),
+    callAvailability: settings.callAvailability ?? "online",
     announcement: settings.announcement ?? "",
     updatedAt: settings.updatedAt,
     pushSubscribers: pushSubs.length,
@@ -54,6 +59,9 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       newPin?: string;
       liveOverride?: "auto" | "live_dolly" | "live_room" | "offline";
+      manualDollyLive?: boolean;
+      manualRoomLive?: boolean;
+      callAvailability?: CallAvailabilityMode;
       announcement?: string;
       broadcastChannel?: "dolly" | "room";
       customBroadcast?: {
@@ -111,12 +119,20 @@ export async function POST(req: NextRequest) {
     const updated = await updateAdminSettings({
       adminPin: body.newPin,
       liveOverride: body.liveOverride,
+      manualDollyLive: body.manualDollyLive,
+      manualRoomLive: body.manualRoomLive,
+      callAvailability: body.callAvailability,
       announcement: announcementToSave,
     });
+
+    invalidateLiveStatusCache();
 
     return NextResponse.json({
       ok: true,
       liveOverride: updated.liveOverride,
+      manualDollyLive: Boolean(updated.manualDollyLive),
+      manualRoomLive: Boolean(updated.manualRoomLive),
+      callAvailability: updated.callAvailability ?? "online",
       announcement: updated.announcement ?? "",
       pinChanged: Boolean(body.newPin && body.newPin.trim().length >= 4),
       broadcastResult,

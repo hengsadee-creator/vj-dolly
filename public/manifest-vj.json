@@ -1,0 +1,26 @@
+{
+  "name": "Dolly VJ Studio",
+  "short_name": "Dolly Studio",
+  "description": "Dedicated 1-on-1 Live Video Call, Real-Time Thai Translation & LIVE Control Studio for VJ Dolly.",
+  "start_url": "/vj-app",
+  "scope": "/vj-app",
+  "id": "/vj-app",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090d",
+  "theme_color": "#ff2e88",
+  "icons": [
+    {
+      "src": "/icons/vj-studio-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/vj-studio-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
