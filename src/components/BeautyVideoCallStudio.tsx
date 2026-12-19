@@ -60,7 +60,39 @@ const ICE_SERVERS: RTCIceServer[] = [
     username: "openrelayproject",
     credential: "openrelayproject",
   },
+  {
+    urls: "turns:openrelay.metered.ca:443?transport=tcp",
+    username: "openrelayproject",
+    credential: "openrelayproject",
+  },
 ];
+
+// Cap mobile WebRTC video bitrate cleanly so 4G/5G upload never stalls or freezes
+function applyMobileVideoBitrateCap(pc: RTCPeerConnection | undefined | null) {
+  if (!pc || typeof pc.getSenders !== "function") return;
+  const apply = () => {
+    try {
+      const videoSender = pc
+        .getSenders()
+        .find((s) => s.track && s.track.kind === "video");
+      if (!videoSender || typeof videoSender.getParameters !== "function") {
+        return;
+      }
+      const params = videoSender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].maxBitrate = 850_000; // 850 kbps = crisp 540x960@24fps on mobile 4G/5G
+      params.encodings[0].maxFramerate = 24;
+      params.degradationPreference = "maintain-framerate";
+      void videoSender.setParameters(params).catch(() => {});
+    } catch {
+      // Ignore browsers that restrict setParameters
+    }
+  };
+  apply();
+  window.setTimeout(apply, 1500);
+}
 
 interface QueueInfoState {
   dollyBusy: boolean;
@@ -103,13 +135,46 @@ export function BeautyVideoCallStudio({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const peerRef = useRef<Peer | null>(null);
   const myPeerIdRef = useRef<string | null>(null);
+  const remotePeerIdRef = useRef<string | null>(null);
   const mediaCallRef = useRef<MediaConnection | null>(null);
   const dataConnRef = useRef<DataConnection | null>(null);
   const whisperWorkerRef = useRef<Worker | null>(null);
   const activeCallRoomIdRef = useRef<string | null>(null);
+  const remoteConnectedRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
+  const activeSinceWithoutMediaRef = useRef<number | null>(null);
+  const pollInFlightRef = useRef(false);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const hasAutoConnectedRef = useRef(false);
   const endedTransitionRef = useRef(false);
   const captionBoxRef = useRef<HTMLDivElement>(null);
+
+  // Keep latest dynamic props in a ref so parent re-renders NEVER reset an active WebRTC call!
+  const propsRef = useRef({
+    fanName,
+    fanLang,
+    adminPin,
+    autoConnect,
+    callMediaBlockedErr: ui.callMediaBlockedErr,
+    callMicPermissionWarn: ui.callMicPermissionWarn,
+  });
+  useEffect(() => {
+    propsRef.current = {
+      fanName,
+      fanLang,
+      adminPin,
+      autoConnect,
+      callMediaBlockedErr: ui.callMediaBlockedErr,
+      callMicPermissionWarn: ui.callMicPermissionWarn,
+    };
+  }, [
+    adminPin,
+    autoConnect,
+    fanLang,
+    fanName,
+    ui.callMediaBlockedErr,
+    ui.callMicPermissionWarn,
+  ]);
 
   // GPU WebGL 17-Tap Bilateral Skin-Smoothing Beauty Settings
   const [beautySettings, setBeautySettings] = useState<BeautyFilterSettings>(
@@ -130,6 +195,9 @@ export function BeautyVideoCallStudio({
     "connecting" | "ringing" | "active" | "ended"
   >("connecting");
   const [remoteConnected, setRemoteConnected] = useState(false);
+  const [connectionHealth, setConnectionHealth] = useState<
+    "connecting" | "good" | "reconnecting"
+  >("connecting");
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [swapPip, setSwapPip] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
@@ -157,9 +225,47 @@ export function BeautyVideoCallStudio({
   const speakerLang: SupportedLang = role === "dolly" ? "th" : fanLang;
   const targetLang: SupportedLang = role === "dolly" ? fanLang : "th";
   const isSameLang = speakerLang === targetLang;
+  const isCallEnded = callState === "ended";
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
 
   const peerDisplayName = role === "dolly" ? fanName : "VJ Dolly";
+
+  // Keep mobile screen awake throughout video call (prevents iOS/Android sleep-throttling WebRTC!)
+  useEffect(() => {
+    if (!open || isCallEnded || typeof navigator === "undefined") return;
+    let released = false;
+
+    const acquireWakeLock = async () => {
+      try {
+        const wl = (
+          navigator as Navigator & {
+            wakeLock?: {
+              request: (type: "screen") => Promise<{ release: () => Promise<void> }>;
+            };
+          }
+        ).wakeLock;
+        if (!wl || released) return;
+        wakeLockRef.current = await wl.request("screen");
+      } catch {
+        // Ignore unsupported / battery-saver restriction
+      }
+    };
+
+    void acquireWakeLock();
+    const onVisibility = () => {
+      if (!document.hidden && !released) {
+        void acquireWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      released = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      void wakeLockRef.current?.release().catch(() => {});
+      wakeLockRef.current = null;
+    };
+  }, [isCallEnded, open]);
 
   // Update GPU Beauty Shader in real time (zero stream restart!)
   const applyBeautyUpdate = useCallback(
@@ -262,6 +368,9 @@ export function BeautyVideoCallStudio({
       peerRef.current = null;
     }
     myPeerIdRef.current = null;
+    remotePeerIdRef.current = null;
+    remoteConnectedRef.current = false;
+    activeSinceWithoutMediaRef.current = null;
   }, []);
 
   // Unified Clean Call Termination -> Stops Media, Clears Video Elements, Wipes History, Shows Call Ended Summary Card
@@ -271,6 +380,7 @@ export function BeautyVideoCallStudio({
       endedTransitionRef.current = true;
 
       const endingRoomId = activeCallRoomIdRef.current ?? undefined;
+      const pin = propsRef.current.adminPin;
 
       if (notifyRemoteAndServer) {
         if (dataConnRef.current?.open) {
@@ -284,7 +394,7 @@ export function BeautyVideoCallStudio({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+            ...(pin ? { "x-dolly-admin-pin": pin } : {}),
           },
           body: JSON.stringify({
             action: "end",
@@ -301,10 +411,11 @@ export function BeautyVideoCallStudio({
       setBeautyDrawerOpen(false);
       setCameraReady(false);
       setRemoteConnected(false);
+      setConnectionHealth("connecting");
       setAutoExitSeconds(2);
       setCallState("ended");
     },
-    [adminPin, apiBase, fanId, releaseAllMediaResources, role, wipeCaptions]
+    [apiBase, fanId, releaseAllMediaResources, role, wipeCaptions]
   );
 
   // Auto-return cleanly to Home / VJ Studio 2 seconds after Call Ended so user is NEVER stuck
@@ -395,7 +506,11 @@ export function BeautyVideoCallStudio({
 
   const attachRemoteStream = useCallback((stream: MediaStream) => {
     remoteStreamRef.current = stream;
+    remoteConnectedRef.current = true;
+    reconnectAttemptsRef.current = 0;
+    activeSinceWithoutMediaRef.current = null;
     setRemoteConnected(true);
+    setConnectionHealth("good");
     setCallState("active");
 
     if (remoteVideoRef.current) {
@@ -422,14 +537,14 @@ export function BeautyVideoCallStudio({
   }, [swapPip, remoteConnected, callState, bindLocalVideoElement]);
 
   // Acquire True Unzoomed Portrait 9:16 Camera + Microphone ONCE
-  // Locks hardware optical/digital zoom to minimum so front camera NEVER zooms into face!
+  // Uses mobile-optimal 24fps 720x1280 ideal + minimum hardware zoom (never overheats phone or zooms face!)
   const acquireMedia = useCallback(
     async (
       targetFacing: "user" | "environment"
     ): Promise<MediaStream | null> => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setMediaIssue("unsupported");
-        setMediaNotice(ui.callMediaBlockedErr);
+        setMediaNotice(propsRef.current.callMediaBlockedErr);
         return null;
       }
 
@@ -444,14 +559,13 @@ export function BeautyVideoCallStudio({
       };
 
       try {
-        // Primary: native unzoomed full-sensor portrait 9:16 (no forced crop-and-scale)
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: targetFacing },
-            width: { ideal: 1080 },
-            height: { ideal: 1920 },
+            width: { ideal: 720, max: 1080 },
+            height: { ideal: 1280, max: 1920 },
             aspectRatio: { ideal: 9 / 16 },
-            frameRate: { ideal: 30, max: 30 },
+            frameRate: { ideal: 24, max: 24 },
             resizeMode: "none",
           } as MediaTrackConstraints,
           audio: audioConstraints,
@@ -462,8 +576,9 @@ export function BeautyVideoCallStudio({
             video: {
               facingMode: { ideal: targetFacing },
               aspectRatio: { ideal: 9 / 16 },
-              width: { ideal: 720 },
-              height: { ideal: 1280 },
+              width: { ideal: 540 },
+              height: { ideal: 960 },
+              frameRate: { ideal: 24, max: 24 },
             },
             audio: audioConstraints,
           });
@@ -485,10 +600,10 @@ export function BeautyVideoCallStudio({
                   video: true,
                   audio: false,
                 });
-                setMediaNotice(ui.callMicPermissionWarn);
+                setMediaNotice(propsRef.current.callMicPermissionWarn);
               } catch {
                 setMediaIssue("denied");
-                setMediaNotice(ui.callMediaBlockedErr);
+                setMediaNotice(propsRef.current.callMediaBlockedErr);
                 return null;
               }
             }
@@ -514,10 +629,10 @@ export function BeautyVideoCallStudio({
 
       return stream;
     },
-    [ui.callMediaBlockedErr, ui.callMicPermissionWarn]
+    []
   );
 
-  // Pipe raw camera stream through GPU WebGL 17-Tap Bilateral Skin-Smoothing Shader
+  // Pipe raw camera stream through GPU WebGL 17-Tap Bilateral Skin-Smoothing Shader (540x960 @ 24fps)
   const mountBeautyPipeline = useCallback(
     (rawStream: MediaStream): MediaStream => {
       if (beautyProcessorRef.current) {
@@ -531,7 +646,6 @@ export function BeautyVideoCallStudio({
 
       rawStreamRef.current = rawStream;
 
-      // Only run WebGL beauty shader when a video track exists
       if (rawStream.getVideoTracks().length === 0) {
         localStreamRef.current = rawStream;
         return rawStream;
@@ -559,6 +673,8 @@ export function BeautyVideoCallStudio({
       const clean = spokenText.trim();
       if (!clean || endedTransitionRef.current) return;
       setIsTranslating(true);
+
+      const { adminPin: pin, fanLang: currentFanLang } = propsRef.current;
 
       try {
         const clientTranslated = await translateFreeClientSide({
@@ -594,12 +710,12 @@ export function BeautyVideoCallStudio({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+            ...(pin ? { "x-dolly-admin-pin": pin } : {}),
           },
           body: JSON.stringify({
             action: "subtitle",
             fanId,
-            fanLang,
+            fanLang: currentFanLang,
             callRoomId: roomId,
             speaker: role,
             text: clean,
@@ -635,25 +751,23 @@ export function BeautyVideoCallStudio({
         setIsTranslating(false);
       }
     },
-    [
-      adminPin,
-      apiBase,
-      fanId,
-      fanLang,
-      mergeSubtitles,
-      role,
-      speakerLang,
-      targetLang,
-    ]
+    [apiBase, fanId, mergeSubtitles, role, speakerLang, targetLang]
   );
 
-  // Boot Dedicated Client-Side Whisper Web Worker (100% Free WASM, Zero API Keys, Zero UI Lag)
+  const dispatchSpeechRef = useRef(dispatchTranscribedSpeech);
   useEffect(() => {
-    if (!open || callState === "ended" || typeof Worker === "undefined") {
+    dispatchSpeechRef.current = dispatchTranscribedSpeech;
+  }, [dispatchTranscribedSpeech]);
+
+  // Boot Dedicated Client-Side Whisper Web Worker ONCE per call (NEVER restarts on connecting->ringing->active!)
+  // Delayed 2.5s so camera + WebRTC ICE handshake gets 100% of mobile CPU & bandwidth first!
+  useEffect(() => {
+    if (!open || isCallEnded || typeof Worker === "undefined") {
       return;
     }
 
     let worker: Worker | null = null;
+    let warmupTimer: number | null = null;
     try {
       worker = new Worker("/workers/whisper-worker.mjs", { type: "module" });
       whisperWorkerRef.current = worker;
@@ -679,7 +793,7 @@ export function BeautyVideoCallStudio({
             setEngineStatus("error");
           }
         } else if (msg.type === "transcript" && msg.text?.trim()) {
-          void dispatchTranscribedSpeech(msg.text);
+          void dispatchSpeechRef.current(msg.text);
         }
       };
 
@@ -687,13 +801,19 @@ export function BeautyVideoCallStudio({
         setEngineStatus("error");
       };
 
-      worker.postMessage({ type: "warmup", language: speakerLang });
+      // Stagger model warmup slightly after WebRTC media/ICE starts so handshake stays instant
+      warmupTimer = window.setTimeout(() => {
+        worker?.postMessage({ type: "warmup", language: speakerLang });
+      }, 2200);
     } catch {
       const errTimer = window.setTimeout(() => setEngineStatus("error"), 0);
       return () => window.clearTimeout(errTimer);
     }
 
     return () => {
+      if (warmupTimer !== null) {
+        window.clearTimeout(warmupTimer);
+      }
       if (worker) {
         try {
           worker.terminate();
@@ -705,7 +825,7 @@ export function BeautyVideoCallStudio({
         whisperWorkerRef.current = null;
       }
     };
-  }, [callState, dispatchTranscribedSpeech, open, speakerLang]);
+  }, [isCallEnded, open, speakerLang]);
 
   // Attach P2P DataChannel for instant <50ms bi-directional room-scoped subtitles & hangup sync
   const attachDataConnection = useCallback(
@@ -741,13 +861,177 @@ export function BeautyVideoCallStudio({
     [mergeSubtitles, terminateCallToEndedCard]
   );
 
+  // Bind a MediaConnection with adaptive bitrate cap, ICE health monitor, and automatic network-blip recovery!
+  const bindMediaConnection = useCallback(
+    (initialCall: MediaConnection, initialRemotePeerId: string) => {
+      const attachCall = (call: MediaConnection, remotePeerId: string) => {
+        mediaCallRef.current = call;
+        if (remotePeerId) {
+          remotePeerIdRef.current = remotePeerId;
+        }
+
+        const attemptRedial = (targetId: string) => {
+          if (endedTransitionRef.current || reconnectAttemptsRef.current >= 4) {
+            return;
+          }
+          const peer = peerRef.current;
+          const stream = localStreamRef.current;
+          if (!peer || peer.destroyed || !stream) return;
+
+          reconnectAttemptsRef.current += 1;
+          setConnectionHealth("reconnecting");
+
+          window.setTimeout(() => {
+            if (
+              endedTransitionRef.current ||
+              !peerRef.current ||
+              peerRef.current.destroyed
+            ) {
+              return;
+            }
+            try {
+              if (peerRef.current.disconnected) {
+                peerRef.current.reconnect();
+              }
+              const nextStream = localStreamRef.current ?? stream;
+              const retryCall = peerRef.current.call(targetId, nextStream);
+              if (retryCall) {
+                attachCall(retryCall, targetId);
+              }
+              if (!dataConnRef.current?.open) {
+                const retryData = peerRef.current.connect(targetId, {
+                  reliable: true,
+                });
+                attachDataConnection(retryData);
+              }
+            } catch {
+              // Next retry or server poll will recover
+            }
+          }, 1800 * reconnectAttemptsRef.current);
+        };
+
+        call.on("stream", (remoteStream) => {
+          attachRemoteStream(remoteStream);
+          applyMobileVideoBitrateCap(call.peerConnection);
+        });
+
+        const pc = call.peerConnection;
+        if (pc) {
+          applyMobileVideoBitrateCap(pc);
+          pc.oniceconnectionstatechange = () => {
+            if (endedTransitionRef.current || mediaCallRef.current !== call) {
+              return;
+            }
+            const st = pc.iceConnectionState;
+            if (st === "connected" || st === "completed") {
+              setConnectionHealth("good");
+              reconnectAttemptsRef.current = 0;
+            } else if (st === "disconnected") {
+              setConnectionHealth("reconnecting");
+              window.setTimeout(() => {
+                if (
+                  !endedTransitionRef.current &&
+                  mediaCallRef.current === call &&
+                  pc.iceConnectionState === "disconnected"
+                ) {
+                  try {
+                    pc.restartIce?.();
+                  } catch {
+                    // Ignore
+                  }
+                }
+              }, 1200);
+            } else if (st === "failed") {
+              setConnectionHealth("reconnecting");
+              try {
+                pc.restartIce?.();
+              } catch {
+                // Ignore
+              }
+              if (remotePeerIdRef.current) {
+                attemptRedial(remotePeerIdRef.current);
+              }
+            }
+          };
+        }
+
+        // CRITICAL STABILITY FIX: On transient WebRTC close, verify with server BEFORE ending the call!
+        call.on("close", () => {
+          if (endedTransitionRef.current || mediaCallRef.current !== call) return;
+          setConnectionHealth("reconnecting");
+
+          window.setTimeout(() => {
+            if (endedTransitionRef.current || mediaCallRef.current !== call) {
+              return;
+            }
+            void (async () => {
+              try {
+                const myRoomId = activeCallRoomIdRef.current;
+                const res = await fetch(
+                  `${apiBase}/api/call?fanId=${encodeURIComponent(fanId)}${
+                    myRoomId ? `&callRoomId=${encodeURIComponent(myRoomId)}` : ""
+                  }`,
+                  { cache: "no-store" }
+                );
+                if (!res.ok || endedTransitionRef.current) return;
+                const d = (await res.json()) as {
+                  callSession?: {
+                    status?: string;
+                    callRoomId?: string;
+                    callerPeerId?: string;
+                    calleePeerId?: string;
+                  } | null;
+                };
+                const sess = d.callSession;
+                if (
+                  !sess ||
+                  sess.status === "ended" ||
+                  (myRoomId && sess.callRoomId && sess.callRoomId !== myRoomId)
+                ) {
+                  terminateCallToEndedCard(false);
+                  return;
+                }
+                // Call is STILL active on server -> recover automatically instead of kicking users out!
+                const targetPeer =
+                  role === "dolly"
+                    ? sess.callerPeerId || remotePeerIdRef.current
+                    : sess.calleePeerId || remotePeerIdRef.current;
+                if (targetPeer) {
+                  attemptRedial(targetPeer);
+                }
+              } catch {
+                if (remotePeerIdRef.current) {
+                  attemptRedial(remotePeerIdRef.current);
+                }
+              }
+            })();
+          }, 1500);
+        });
+      };
+
+      attachCall(initialCall, initialRemotePeerId);
+    },
+    [
+      apiBase,
+      attachDataConnection,
+      attachRemoteStream,
+      fanId,
+      role,
+      terminateCallToEndedCard,
+    ]
+  );
+
   // Connect PeerJS Video + Audio + DataChannel inside unique single-use callRoomId (UUID v4)
   const connectLiveCall = useCallback(
     async (stream: MediaStream) => {
       endedTransitionRef.current = false;
+      reconnectAttemptsRef.current = 0;
+      remoteConnectedRef.current = false;
+      activeSinceWithoutMediaRef.current = null;
       wipeCaptions();
       activeCallRoomIdRef.current = null;
       setCallState("connecting");
+      setConnectionHealth("connecting");
       setRemoteConnected(false);
       setAudioBlocked(false);
       setCallSeconds(0);
@@ -765,6 +1049,9 @@ export function BeautyVideoCallStudio({
         peerRef.current.destroy();
         peerRef.current = null;
       }
+
+      const { adminPin: pin, fanName: curFanName, fanLang: curFanLang } =
+        propsRef.current;
 
       try {
         const checkRes = await fetch(
@@ -814,18 +1101,34 @@ export function BeautyVideoCallStudio({
           port: 443,
           path: "/",
           secure: true,
+          pingInterval: 5000,
           config: {
             iceServers: ICE_SERVERS,
-            iceCandidatePoolSize: 6,
+            iceCandidatePoolSize: 8,
+            bundlePolicy: "max-bundle",
+            rtcpMuxPolicy: "require",
           },
         });
         peerRef.current = peer;
 
         peer.on("error", (err) => {
           console.warn("[VideoCall] Peer error:", err);
+          if (!endedTransitionRef.current && peerRef.current === peer) {
+            if (err.type === "network" || err.type === "server-error") {
+              window.setTimeout(() => {
+                if (!endedTransitionRef.current && !peer.destroyed && peer.disconnected) {
+                  try {
+                    peer.reconnect();
+                  } catch {
+                    // Ignore
+                  }
+                }
+              }, 2000);
+            }
+          }
         });
 
-        // Keep waiting callers connected continuously even across mobile network handoffs!
+        // Keep signaling alive across mobile Wi-Fi <-> 4G/5G handoffs!
         peer.on("disconnected", () => {
           if (!endedTransitionRef.current && peerRef.current === peer) {
             window.setTimeout(() => {
@@ -841,15 +1144,9 @@ export function BeautyVideoCallStudio({
         });
 
         peer.on("call", (incomingCall) => {
-          mediaCallRef.current = incomingCall;
           const activeStream = localStreamRef.current ?? stream;
           incomingCall.answer(activeStream);
-          incomingCall.on("stream", (remoteStream) => {
-            attachRemoteStream(remoteStream);
-          });
-          incomingCall.on("close", () => {
-            terminateCallToEndedCard(false);
-          });
+          bindMediaConnection(incomingCall, incomingCall.peer);
         });
 
         peer.on("connection", (conn) => {
@@ -863,17 +1160,12 @@ export function BeautyVideoCallStudio({
             if (incomingRoomId) {
               activeCallRoomIdRef.current = incomingRoomId;
             }
+            remotePeerIdRef.current = incomingCallerPeerId;
             setCallState("active");
 
             const activeStream = localStreamRef.current ?? stream;
             const mediaCall = peer.call(incomingCallerPeerId, activeStream);
-            mediaCallRef.current = mediaCall;
-            mediaCall.on("stream", (remoteStream) => {
-              attachRemoteStream(remoteStream);
-            });
-            mediaCall.on("close", () => {
-              terminateCallToEndedCard(false);
-            });
+            bindMediaConnection(mediaCall, incomingCallerPeerId);
 
             const dataConn = peer.connect(incomingCallerPeerId, {
               reliable: true,
@@ -884,13 +1176,13 @@ export function BeautyVideoCallStudio({
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+                ...(pin ? { "x-dolly-admin-pin": pin } : {}),
               },
               body: JSON.stringify({
                 action: "accept",
                 fanId,
-                fanName,
-                fanLang,
+                fanName: curFanName,
+                fanLang: curFanLang,
                 speaker: role,
                 peerId: openedId,
               }),
@@ -899,19 +1191,33 @@ export function BeautyVideoCallStudio({
               const d = (await acceptRes.json()) as { callRoomId?: string };
               if (d.callRoomId) activeCallRoomIdRef.current = d.callRoomId;
             }
+
+            // If initial PeerJS dial got dropped in transit, retry once cleanly after 4.5s
+            window.setTimeout(() => {
+              if (
+                !endedTransitionRef.current &&
+                !remoteConnectedRef.current &&
+                peerRef.current === peer &&
+                !peer.destroyed
+              ) {
+                const retryStream = localStreamRef.current ?? stream;
+                const retryCall = peer.call(incomingCallerPeerId, retryStream);
+                bindMediaConnection(retryCall, incomingCallerPeerId);
+              }
+            }, 4500);
           } else {
             // Register brand-new callRoomId FIRST before polling can react to ended sessions!
             const reqRes = await fetch(`${apiBase}/api/call`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+                ...(pin ? { "x-dolly-admin-pin": pin } : {}),
               },
               body: JSON.stringify({
                 action: "request",
                 fanId,
-                fanName,
-                fanLang,
+                fanName: curFanName,
+                fanLang: curFanLang,
                 speaker: role,
                 peerId: openedId,
               }),
@@ -944,20 +1250,17 @@ export function BeautyVideoCallStudio({
       }
     },
     [
-      adminPin,
       apiBase,
       attachDataConnection,
-      attachRemoteStream,
+      bindMediaConnection,
       fanId,
-      fanLang,
-      fanName,
       role,
-      terminateCallToEndedCard,
       wipeCaptions,
     ]
   );
 
-  // Auto-request Camera + Mic, boot WebGL Beauty Pipeline & auto-start PeerJS Call on mount
+  // Auto-request Camera + Mic, boot WebGL Beauty Pipeline & auto-start PeerJS Call ONCE on open
+  // Strictly keyed to [open, fanId, role] so parent re-renders NEVER tear down an active call!
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -979,7 +1282,7 @@ export function BeautyVideoCallStudio({
       setCameraReady(true);
       setStreamVersion((v) => v + 1);
 
-      if (autoConnect && !hasAutoConnectedRef.current) {
+      if (propsRef.current.autoConnect && !hasAutoConnectedRef.current) {
         hasAutoConnectedRef.current = true;
         void connectLiveCall(outputStream);
       }
@@ -994,23 +1297,27 @@ export function BeautyVideoCallStudio({
       activeCallRoomIdRef.current = null;
       setCameraReady(false);
       setRemoteConnected(false);
+      setConnectionHealth("connecting");
       setCallState("connecting");
       setCallSeconds(0);
       setWaitSeconds(0);
     };
   }, [
     acquireMedia,
-    autoConnect,
     bindLocalVideoElement,
     connectLiveCall,
+    fanId,
     mountBeautyPipeline,
     open,
     releaseAllMediaResources,
+    role,
     wipeCaptions,
   ]);
 
   // ZERO-MIC-CONFLICT WEBRTC AUDIO TAP -> 16kHz MONO PCM + VAD -> CLIENT-SIDE WHISPER WORKER
-  const isPcmTapActive = open && cameraReady && micOn && callState !== "ended";
+  // Runs ONLY once both parties are connected (remoteConnected = true) so ringing/handshake uses 0% Whisper CPU!
+  const isPcmTapActive =
+    open && cameraReady && remoteConnected && micOn && !isCallEnded;
 
   useEffect(() => {
     if (!isPcmTapActive) return;
@@ -1046,11 +1353,12 @@ export function BeautyVideoCallStudio({
     const id = window.setInterval(() => {
       const roomId = activeCallRoomIdRef.current;
       if (!roomId || endedTransitionRef.current) return;
+      const pin = propsRef.current.adminPin;
       void fetch(`${apiBase}/api/call`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(adminPin ? { "x-dolly-admin-pin": adminPin } : {}),
+          ...(pin ? { "x-dolly-admin-pin": pin } : {}),
         },
         body: JSON.stringify({
           action: "heartbeat",
@@ -1062,14 +1370,17 @@ export function BeautyVideoCallStudio({
       }).catch(() => {});
     }, 15_000);
     return () => window.clearInterval(id);
-  }, [adminPin, apiBase, callState, fanId, open, role]);
+  }, [apiBase, callState, fanId, open, role]);
 
-  // Room-Scoped Ephemeral Backup Polling every 1.2s + Queue Sync + Strict Room-Matched Hangup Detection
+  // Adaptive Room-Scoped Backup Polling (2s while ringing -> 4s once P2P connected)
+  // + Two-Way Fallback Catch-Up Dial + Strict Room-Matched Hangup Detection
   useEffect(() => {
-    if (!open || callState === "ended") return;
+    if (!open || isCallEnded) return;
     let active = true;
 
     const poll = async () => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
       try {
         const myRoomId = activeCallRoomIdRef.current;
         const roomParam = myRoomId
@@ -1085,6 +1396,8 @@ export function BeautyVideoCallStudio({
             status?: string;
             callRoomId?: string;
             callId?: string;
+            calleePeerId?: string;
+            callerPeerId?: string;
           } | null;
           subtitles?: LiveCallSubtitle[];
           dollyBusy?: boolean;
@@ -1108,10 +1421,47 @@ export function BeautyVideoCallStudio({
           mergeSubtitles(data.subtitles);
         }
 
-        // CRITICAL BOUNCE FIX: ONLY end call if the server's "ended" session matches THIS EXACT active callRoomId!
-        // Never allow a stale "ended" session from a previous call to kick out a brand-new call!
         const remoteRoomId =
           data.callSession?.callRoomId ?? data.callSession?.callId;
+
+        // TWO-WAY CATCH-UP HANDSHAKE:
+        // If Dolly accepted on server (status === "active") with calleePeerId, but her PeerJS dial didn't reach fan within 3.5s,
+        // fan automatically dials Dolly's calleePeerId to guarantee connection!
+        if (
+          role === "fan" &&
+          myRoomId &&
+          remoteRoomId === myRoomId &&
+          data.callSession?.status === "active" &&
+          data.callSession.calleePeerId &&
+          !remoteConnectedRef.current
+        ) {
+          if (activeSinceWithoutMediaRef.current === null) {
+            activeSinceWithoutMediaRef.current = Date.now();
+          } else if (
+            Date.now() - activeSinceWithoutMediaRef.current >= 3500 &&
+            peerRef.current &&
+            !peerRef.current.destroyed &&
+            localStreamRef.current
+          ) {
+            activeSinceWithoutMediaRef.current = Date.now() + 8000; // cooldown before next retry
+            const targetId = data.callSession.calleePeerId;
+            const catchupCall = peerRef.current.call(
+              targetId,
+              localStreamRef.current
+            );
+            if (catchupCall) {
+              bindMediaConnection(catchupCall, targetId);
+            }
+            if (!dataConnRef.current?.open) {
+              const catchupData = peerRef.current.connect(targetId, {
+                reliable: true,
+              });
+              attachDataConnection(catchupData);
+            }
+          }
+        }
+
+        // CRITICAL BOUNCE FIX: ONLY end call if the server's "ended" session matches THIS EXACT active callRoomId!
         if (
           myRoomId &&
           remoteRoomId &&
@@ -1123,11 +1473,14 @@ export function BeautyVideoCallStudio({
         }
       } catch {
         // Retry on next tick
+      } finally {
+        pollInFlightRef.current = false;
       }
     };
 
-    const initId = window.setTimeout(() => void poll(), 450);
-    const id = window.setInterval(() => void poll(), 1200);
+    const intervalMs = remoteConnected ? 4000 : 2000;
+    const initId = window.setTimeout(() => void poll(), 500);
+    const id = window.setInterval(() => void poll(), intervalMs);
     return () => {
       active = false;
       window.clearTimeout(initId);
@@ -1135,10 +1488,15 @@ export function BeautyVideoCallStudio({
     };
   }, [
     apiBase,
+    attachDataConnection,
+    bindMediaConnection,
     callState,
     fanId,
+    isCallEnded,
     mergeSubtitles,
     open,
+    remoteConnected,
+    role,
     terminateCallToEndedCard,
   ]);
 
@@ -1295,19 +1653,23 @@ export function BeautyVideoCallStudio({
   }
 
   const statusText =
-    callState === "active" && remoteConnected
-      ? `${ui.callConnected} · ${formatDuration(callSeconds)}`
-      : callState === "ringing"
-        ? role === "dolly"
-          ? ui.callRingingFan
-          : queueInfo.dollyBusy
-            ? isThaiUi
-              ? `กำลังรอสาย (คิว #${Math.max(1, queueInfo.queuePosition)}) · ${formatDuration(waitSeconds)}`
-              : `Waiting in queue (#${Math.max(1, queueInfo.queuePosition)}) · ${formatDuration(waitSeconds)}`
-            : `${ui.callRingingDolly} · ${formatDuration(waitSeconds)}`
-        : cameraReady
-          ? ui.callConnecting
-          : ui.callCameraOpening;
+    connectionHealth === "reconnecting"
+      ? isThaiUi
+        ? "สัญญาณไม่นิ่ง กำลังต่อใหม่อัตโนมัติ..."
+        : "Reconnecting automatically..."
+      : callState === "active" && remoteConnected
+        ? `${ui.callConnected} · ${formatDuration(callSeconds)}`
+        : callState === "ringing"
+          ? role === "dolly"
+            ? ui.callRingingFan
+            : queueInfo.dollyBusy
+              ? isThaiUi
+                ? `กำลังรอสาย (คิว #${Math.max(1, queueInfo.queuePosition)}) · ${formatDuration(waitSeconds)}`
+                : `Waiting in queue (#${Math.max(1, queueInfo.queuePosition)}) · ${formatDuration(waitSeconds)}`
+              : `${ui.callRingingDolly} · ${formatDuration(waitSeconds)}`
+          : cameraReady
+            ? ui.callConnecting
+            : ui.callCameraOpening;
 
   const isLocalMain = !remoteConnected || swapPip;
   const visibleCaptions = subtitles.slice(-3);
@@ -1376,11 +1738,13 @@ export function BeautyVideoCallStudio({
           <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-white/15 bg-black/50 px-3.5 py-2 backdrop-blur-md">
             <span
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                remoteConnected
-                  ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                  : queueInfo.dollyBusy && role === "fan"
-                    ? "animate-pulse bg-amber-400"
-                    : "animate-pulse bg-[#ff4d94]"
+                connectionHealth === "reconnecting"
+                  ? "animate-ping bg-amber-400"
+                  : remoteConnected
+                    ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                    : queueInfo.dollyBusy && role === "fan"
+                      ? "animate-pulse bg-amber-400"
+                      : "animate-pulse bg-[#ff4d94]"
               }`}
             />
             <div className="min-w-0">

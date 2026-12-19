@@ -291,9 +291,9 @@ export function createBeautyCameraProcessor(options: {
   }
 
   const canvas = document.createElement("canvas");
-  // Crisp portrait 9:16 output (matches native mobile vertical video without over-zooming!)
-  canvas.width = 720;
-  canvas.height = 1280;
+  // Mobile-optimal crisp portrait 9:16 (540x960 = 44% lighter GPU + silky-smooth WebRTC upload on 4G/5G!)
+  canvas.width = 540;
+  canvas.height = 960;
 
   if (typeof canvas.captureStream !== "function") {
     return {
@@ -313,13 +313,16 @@ export function createBeautyCameraProcessor(options: {
   let settings: BeautyFilterSettings = { ...options.initialSettings };
   let stopped = false;
   let rafId: number | null = null;
+  let lastRenderMs = 0;
+  let lastVideoTime = -1;
+  const TARGET_FRAME_INTERVAL_MS = 1000 / 24; // Smooth 24fps cap (prevents 120Hz iPhone GPU overheating!)
 
   const gl =
     canvas.getContext("webgl", {
       alpha: false,
       antialias: false,
       preserveDrawingBuffer: false,
-      powerPreference: "high-performance",
+      powerPreference: "default",
     }) ||
     (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
 
@@ -399,90 +402,87 @@ export function createBeautyCameraProcessor(options: {
 
   const ctx2d = !gl || !program ? canvas.getContext("2d") : null;
 
-  const renderFrame = () => {
+  const renderFrame = (nowMs: number) => {
     if (stopped) return;
 
-    const vw = sourceVideo.videoWidth;
-    const vh = sourceVideo.videoHeight;
+    // Pace smoothly at 24fps and skip GPU uploads when tab is hidden or camera frame hasn't advanced
+    if (
+      !document.hidden &&
+      nowMs - lastRenderMs >= TARGET_FRAME_INTERVAL_MS &&
+      sourceVideo.readyState >= 2
+    ) {
+      const vw = sourceVideo.videoWidth;
+      const vh = sourceVideo.videoHeight;
+      const curTime = sourceVideo.currentTime;
 
-    if (vw > 0 && vh > 0) {
-      // Unzoomed true 9:16 portrait framing:
-      // - If camera sensor is portrait (vh >= vw), fit the FULL height/width gently with minimal crop
-      //   so front camera NEVER zooms into the face!
-      // - If camera sensor is landscape (desktop webcam), gently center-crop to portrait without excessive zoom.
-      const srcAspect = vw / vh;
-      const dstAspect = canvas.width / canvas.height; // 0.5625 (9:16)
+      if (vw > 0 && vh > 0 && curTime !== lastVideoTime) {
+        lastRenderMs = nowMs;
+        lastVideoTime = curTime;
 
-      let uvScaleX = 1.0;
-      let uvScaleY = 1.0;
-      let uvOffsetX = 0.0;
-      let uvOffsetY = 0.0;
+        const srcAspect = vw / vh;
+        const dstAspect = canvas.width / canvas.height; // 0.5625 (9:16)
 
-      if (srcAspect > dstAspect) {
-        // Wider than 9:16 (e.g. 3:4 portrait phone sensor = 0.75, or 16:9 webcam = 1.77)
-        if (srcAspect <= 0.85) {
-          // True portrait mobile sensor (3:4): gentle contain-width/minimal crop so camera stays UNZOOMED!
+        let uvScaleX = 1.0;
+        let uvScaleY = 1.0;
+        let uvOffsetX = 0.0;
+        let uvOffsetY = 0.0;
+
+        if (srcAspect > dstAspect) {
           uvScaleX = dstAspect / srcAspect;
           uvOffsetX = (1.0 - uvScaleX) * 0.5;
-        } else {
-          // Landscape sensor (desktop webcam): cap horizontal crop so it stays portrait without zooming too tight
-          uvScaleX = dstAspect / srcAspect;
-          uvOffsetX = (1.0 - uvScaleX) * 0.5;
+        } else if (srcAspect < dstAspect) {
+          uvScaleY = srcAspect / dstAspect;
+          uvOffsetY = (1.0 - uvScaleY) * 0.5;
         }
-      } else if (srcAspect < dstAspect) {
-        // Taller than 9:16 (e.g. 9:20 phone sensor)
-        uvScaleY = srcAspect / dstAspect;
-        uvOffsetY = (1.0 - uvScaleY) * 0.5;
-      }
 
-      const activeBeauty = settings.enabled && !settings.compareRaw;
+        const activeBeauty = settings.enabled && !settings.compareRaw;
 
-      if (gl && program && texture && uniforms) {
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(
-          gl.TEXTURE_2D,
-          0,
-          gl.RGBA,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          sourceVideo
-        );
+        if (gl && program && texture && uniforms && !gl.isContextLost()) {
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            sourceVideo
+          );
 
-        gl.uniform2f(uniforms.texelSize, 1.0 / vw, 1.0 / vh);
-        gl.uniform2f(uniforms.uvScale, uvScaleX, uvScaleY);
-        gl.uniform2f(uniforms.uvOffset, uvOffsetX, uvOffsetY);
-        gl.uniform1f(uniforms.smooth, settings.smooth / 100);
-        gl.uniform1f(uniforms.brighten, settings.brighten / 100);
-        gl.uniform1f(uniforms.rosy, settings.rosy / 100);
-        gl.uniform1f(uniforms.enabled, activeBeauty ? 1.0 : 0.0);
+          gl.uniform2f(uniforms.texelSize, 1.0 / vw, 1.0 / vh);
+          gl.uniform2f(uniforms.uvScale, uvScaleX, uvScaleY);
+          gl.uniform2f(uniforms.uvOffset, uvOffsetX, uvOffsetY);
+          gl.uniform1f(uniforms.smooth, settings.smooth / 100);
+          gl.uniform1f(uniforms.brighten, settings.brighten / 100);
+          gl.uniform1f(uniforms.rosy, settings.rosy / 100);
+          gl.uniform1f(uniforms.enabled, activeBeauty ? 1.0 : 0.0);
 
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      } else if (ctx2d) {
-        // Graceful Canvas2D fallback
-        ctx2d.save();
-        ctx2d.filter = activeBeauty
-          ? `brightness(${(1 + (settings.brighten / 100) * 0.16).toFixed(2)}) saturate(${(
-              1 +
-              (settings.rosy / 100) * 0.18
-            ).toFixed(2)}) contrast(0.96)`
-          : "none";
-        const sx = uvOffsetX * vw;
-        const sy = uvOffsetY * vh;
-        const sw = uvScaleX * vw;
-        const sh = uvScaleY * vh;
-        ctx2d.drawImage(
-          sourceVideo,
-          sx,
-          sy,
-          sw,
-          sh,
-          0,
-          0,
-          canvas.width,
-          canvas.height
-        );
-        ctx2d.restore();
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        } else if (ctx2d) {
+          ctx2d.save();
+          ctx2d.filter = activeBeauty
+            ? `brightness(${(1 + (settings.brighten / 100) * 0.16).toFixed(2)}) saturate(${(
+                1 +
+                (settings.rosy / 100) * 0.18
+              ).toFixed(2)}) contrast(0.96)`
+            : "none";
+          const sx = uvOffsetX * vw;
+          const sy = uvOffsetY * vh;
+          const sw = uvScaleX * vw;
+          const sh = uvScaleY * vh;
+          ctx2d.drawImage(
+            sourceVideo,
+            sx,
+            sy,
+            sw,
+            sh,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+          );
+          ctx2d.restore();
+        }
       }
     }
 
@@ -491,7 +491,7 @@ export function createBeautyCameraProcessor(options: {
 
   rafId = window.requestAnimationFrame(renderFrame);
 
-  const canvasStream = canvas.captureStream(30);
+  const canvasStream = canvas.captureStream(24);
   const outputStream = new MediaStream([
     ...canvasStream.getVideoTracks(),
     ...audioTracks,
@@ -501,6 +501,8 @@ export function createBeautyCameraProcessor(options: {
     outputStream,
     updateSettings: (next) => {
       settings = { ...next };
+      // Force immediate redraw next frame even if video clock tick hasn't changed yet
+      lastVideoTime = -1;
     },
     stop: () => {
       if (stopped) return;
@@ -518,7 +520,7 @@ export function createBeautyCameraProcessor(options: {
       });
       sourceVideo.pause();
       sourceVideo.srcObject = null;
-      if (gl) {
+      if (gl && !gl.isContextLost()) {
         if (texture) gl.deleteTexture(texture);
         if (program) gl.deleteProgram(program);
       }
