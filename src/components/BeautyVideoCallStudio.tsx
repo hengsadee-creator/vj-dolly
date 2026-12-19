@@ -687,7 +687,7 @@ export function BeautyVideoCallStudio({
         setEngineStatus("error");
       };
 
-      worker.postMessage({ type: "warmup" });
+      worker.postMessage({ type: "warmup", language: speakerLang });
     } catch {
       const errTimer = window.setTimeout(() => setEngineStatus("error"), 0);
       return () => window.clearTimeout(errTimer);
@@ -705,7 +705,7 @@ export function BeautyVideoCallStudio({
         whisperWorkerRef.current = null;
       }
     };
-  }, [callState, dispatchTranscribedSpeech, open]);
+  }, [callState, dispatchTranscribedSpeech, open, speakerLang]);
 
   // Attach P2P DataChannel for instant <50ms bi-directional room-scoped subtitles & hangup sync
   const attachDataConnection = useCallback(

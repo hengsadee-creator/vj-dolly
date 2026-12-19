@@ -1,17 +1,25 @@
 /**
  * Zero-Mic-Conflict WebRTC Audio Stream PCM Extractor + Voice Activity Detection (VAD).
  * Taps directly into the already-active WebRTC `localStream` inside browser memory
- * via AudioContext -> resamples to 16kHz mono Float32Array -> flushes speech segments
- * immediately on 0.8s silence or 3.5s max duration.
+ * via AudioContext -> anti-aliased box-filter downsample to 16kHz mono Float32Array ->
+ * DC removal + gentle peak normalization + 300ms start/end silence padding so Thai
+ * consonants/tones (e.g. "สวัสดี") are crystal clear for Whisper.
  */
 
 const TARGET_SAMPLE_RATE = 16000;
-const VAD_RMS_THRESHOLD = 0.015;
-const SILENCE_FLUSH_MS = 800; // Flush immediately after 0.8s of silence
-const MIN_SPEECH_MS = 450; // Ignore tiny accidental clicks/pops
-const MAX_SPEECH_MS = 3500; // Cap continuous speech segments at 3.5s (2.5-4s target)
-const PRE_ROLL_MS = 250; // Keep 250ms before speech onset so first syllable is preserved
+const VAD_RMS_THRESHOLD = 0.014;
+const MIN_PEAK_FOR_SPEECH = 0.032; // Reject faint room/fan hiss before Whisper ever sees it
+const SILENCE_FLUSH_MS = 850; // Flush cleanly 0.85s after finishing a phrase
+const MIN_SPEECH_MS = 380; // Capture short words ("สวัสดี", "ใช่", "ขอบคุณ") reliably
+const MAX_SPEECH_MS = 5000; // Allow natural 5s Thai sentences without mid-word chopping
+const PRE_ROLL_MS = 400; // Preserve soft leading Thai syllables ("สะ-", "ข-", "พ-")
+const EDGE_PAD_MS = 300; // Pad 300ms silence before & after clip for optimal Whisper mel framing
 
+/**
+ * Anti-aliased box-filter decimation to 16kHz.
+ * Unlike point-sampling/linear interpolation, averaging each source bin suppresses
+ * aliasing distortion on high-frequency Thai sibilants (ส, ซ, ช, ฟ).
+ */
 function downsampleTo16k(
   input: Float32Array,
   inputSampleRate: number
@@ -22,6 +30,20 @@ function downsampleTo16k(
   const ratio = inputSampleRate / TARGET_SAMPLE_RATE;
   const outputLength = Math.max(1, Math.floor(input.length / ratio));
   const result = new Float32Array(outputLength);
+
+  if (ratio > 1) {
+    for (let i = 0; i < outputLength; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j += 1) {
+        sum += input[j];
+      }
+      result[i] = sum / (end - start);
+    }
+    return result;
+  }
+
   for (let i = 0; i < outputLength; i += 1) {
     const srcIdx = i * ratio;
     const low = Math.floor(srcIdx);
@@ -40,6 +62,43 @@ function concatFloat32(chunks: Float32Array[]): Float32Array {
   for (const c of chunks) {
     out.set(c, offset);
     offset += c.length;
+  }
+  return out;
+}
+
+/**
+ * Removes mobile mic DC bias, normalizes quiet speech gently toward -1.5 dBFS (0.85 peak),
+ * and wraps the utterance with 300ms zero-silence padding at both ends.
+ */
+function prepareWhisperSegment(raw: Float32Array): Float32Array | null {
+  if (raw.length === 0) return null;
+
+  // 1. Remove DC offset
+  let mean = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    mean += raw[i];
+  }
+  mean /= raw.length;
+
+  // 2. Measure peak amplitude after DC removal
+  let peak = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const abs = Math.abs(raw[i] - mean);
+    if (abs > peak) peak = abs;
+  }
+  if (peak < MIN_PEAK_FOR_SPEECH) {
+    return null;
+  }
+
+  // 3. Gentle gain normalization (capped at 7.5x so background noise is never over-amplified)
+  const targetPeak = 0.85;
+  const gain = peak < targetPeak ? Math.min(7.5, targetPeak / peak) : targetPeak / peak;
+
+  const padSamples = Math.floor((TARGET_SAMPLE_RATE * EDGE_PAD_MS) / 1000);
+  const out = new Float32Array(raw.length + padSamples * 2);
+  for (let i = 0; i < raw.length; i += 1) {
+    const sample = (raw[i] - mean) * gain;
+    out[padSamples + i] = sample > 1 ? 1 : sample < -1 ? -1 : sample;
   }
   return out;
 }
@@ -83,16 +142,25 @@ export function startWebRtcPcmVad(options: {
   let preRollSamples = 0;
   let speechChunks: Float32Array[] = [];
   let speechSamples = 0;
+  let voicedFrameCount = 0;
   let speaking = false;
   let silenceAccumMs = 0;
 
   const flushSpeechBuffer = () => {
-    if (speechSamples >= minSpeechSamples && speechChunks.length > 0) {
+    if (
+      voicedFrameCount >= 2 &&
+      speechSamples >= minSpeechSamples &&
+      speechChunks.length > 0
+    ) {
       const merged = concatFloat32(speechChunks);
-      options.onSpeechSegment(merged);
+      const prepared = prepareWhisperSegment(merged);
+      if (prepared) {
+        options.onSpeechSegment(prepared);
+      }
     }
     speechChunks = [];
     speechSamples = 0;
+    voicedFrameCount = 0;
     speaking = false;
     silenceAccumMs = 0;
     options.onVoiceActivityChange?.(false);
@@ -127,6 +195,7 @@ export function startWebRtcPcmVad(options: {
           speechSamples = preRollSamples;
         }
       }
+      voicedFrameCount += 1;
       silenceAccumMs = 0;
       speechChunks.push(pcm16k);
       speechSamples += pcm16k.length;
@@ -135,7 +204,7 @@ export function startWebRtcPcmVad(options: {
         flushSpeechBuffer();
       }
     } else if (speaking) {
-      // Keep trailing frames during short pause until 0.8s silence threshold
+      // Keep trailing frames during short pause until silence threshold
       speechChunks.push(pcm16k);
       speechSamples += pcm16k.length;
       silenceAccumMs += frameMs;
