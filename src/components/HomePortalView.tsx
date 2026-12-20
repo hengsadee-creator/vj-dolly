@@ -18,10 +18,12 @@ import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { DriveMomentsPayload } from "@/lib/drive";
 import { ClockScheduleModule } from "./ClockScheduleModule";
 import { DollySupporterExperience } from "./DollySupporterExperience";
+import { DollyTarotArcade } from "./DollyTarotArcade";
 import { DualLinksHub } from "./DualLinksHub";
 import { HeroSection } from "./HeroSection";
 import { MomentsGallery } from "./MomentsGallery";
 import { usePortal } from "./PortalShell";
+import { TikTokChannelShowcase } from "./TikTokChannelShowcase";
 
 interface HomePortalViewProps {
   initialMoments: DriveMomentsPayload;
@@ -74,10 +76,19 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
       {/* 1. Clean Luxury Editorial Hero */}
       <HeroSection liveStatus={liveStatus} />
 
-      {/* 2. Signature Rose & Dream TikTok Gift Wishlist (Rose, Lion, Universe, Castle) */}
+      {/* 2. Weekly Updated TikTok Channel Video & Link Showcase */}
+      <TikTokChannelShowcase />
+
+      {/* 3. Daily Tarot & Birthday Fortune Game + Pinned "Dolly" Song Fan Event */}
+      <DollyTarotArcade />
+
+      {/* 4. Signature Rose & Dream TikTok Gift Wishlist (Rose, Lion, Universe, Castle) */}
       <DollySupporterExperience />
 
-      {/* 3. Moments Gallery (Exact 1:1 Photo & Video Fidelity — Zero Mismatched Thumbnails) */}
+      {/* 5. Real-Time Thailand Clock, Visitor Local Clock & 10-City World Clock Table */}
+      <ClockScheduleModule isLive={liveStatus.isLive} />
+
+      {/* 6. Moments Gallery (Exact 1:1 Photo & Video Fidelity — Zero Mismatched Thumbnails) */}
       <MomentsGallery initialMoments={initialMoments} limit={8} />
 
       <div className="mx-auto mt-7 flex w-full max-w-6xl justify-center px-4 sm:px-6">
@@ -183,10 +194,7 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
         </div>
       </section>
 
-      {/* 5. Live Thailand Clock & Personal Local Showtime */}
-      <ClockScheduleModule isLive={liveStatus.isLive} />
-
-      {/* 6. Official Links Hub */}
+      {/* 8. Official Links Hub */}
       <DualLinksHub liveStatus={liveStatus} />
 
       {/* 7. Clean PWA App Install Section */}

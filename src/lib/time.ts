@@ -178,3 +178,97 @@ export function getLocalScheduleConversion(
     dayShift,
   };
 }
+
+export interface WorldClockCitySnapshot {
+  id: string;
+  flag: string;
+  cityEn: string;
+  cityTh: string;
+  timeZone: string;
+  currentTime: string;
+  isDaytime: boolean;
+  liveWindow: string;
+  isHome?: boolean;
+}
+
+const WORLD_CITIES: Array<{
+  id: string;
+  flag: string;
+  cityEn: string;
+  cityTh: string;
+  timeZone: string;
+  isHome?: boolean;
+}> = [
+  { id: "bkk", flag: "🇹🇭", cityEn: "Bangkok", cityTh: "กรุงเทพฯ (ไทย)", timeZone: "Asia/Bangkok", isHome: true },
+  { id: "tyo", flag: "🇯🇵", cityEn: "Tokyo", cityTh: "โตเกียว", timeZone: "Asia/Tokyo" },
+  { id: "sel", flag: "🇰🇷", cityEn: "Seoul", cityTh: "โซล", timeZone: "Asia/Seoul" },
+  { id: "sha", flag: "🇨🇳", cityEn: "Shanghai / Taipei", cityTh: "เซี่ยงไฮ้ / ไทเป", timeZone: "Asia/Shanghai" },
+  { id: "dxb", flag: "🇦🇪", cityEn: "Dubai", cityTh: "ดูไบ", timeZone: "Asia/Dubai" },
+  { id: "lon", flag: "🇬🇧", cityEn: "London", cityTh: "ลอนดอน", timeZone: "Europe/London" },
+  { id: "par", flag: "🇫🇷", cityEn: "Paris / Berlin", cityTh: "ปารีส / เบอร์ลิน", timeZone: "Europe/Paris" },
+  { id: "nyc", flag: "🇺🇸", cityEn: "New York", cityTh: "นิวยอร์ก", timeZone: "America/New_York" },
+  { id: "lax", flag: "🇺🇸", cityEn: "Los Angeles", cityTh: "ลอสแอนเจลิส", timeZone: "America/Los_Angeles" },
+  { id: "syd", flag: "🇦🇺", cityEn: "Sydney", cityTh: "ซิดนีย์", timeZone: "Australia/Sydney" },
+];
+
+export function getWorldClockMatrix(
+  now: Date,
+  locale: string
+): WorldClockCitySnapshot[] {
+  const ictShifted = new Date(now.getTime() + THAILAND_OFFSET_MS);
+  const ictYear = ictShifted.getUTCFullYear();
+  const ictMonth = ictShifted.getUTCMonth();
+  const ictDay = ictShifted.getUTCDate();
+
+  const startDate = new Date(
+    Date.UTC(
+      ictYear,
+      ictMonth,
+      ictDay,
+      PROFILE_CONFIG.schedule.startHour,
+      PROFILE_CONFIG.schedule.startMinute,
+      0
+    ) - THAILAND_OFFSET_MS
+  );
+  const endDate = new Date(
+    Date.UTC(
+      ictYear,
+      ictMonth,
+      ictDay,
+      PROFILE_CONFIG.schedule.endHour,
+      PROFILE_CONFIG.schedule.endMinute,
+      0
+    ) - THAILAND_OFFSET_MS
+  );
+
+  return WORLD_CITIES.map((city) => {
+    const liveClockFmt = new Intl.DateTimeFormat("en-GB", {
+      timeZone: city.timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    const hourNum = Number(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: city.timeZone,
+        hour: "2-digit",
+        hour12: false,
+      }).format(now)
+    );
+    const schedFmt = new Intl.DateTimeFormat(locale, {
+      timeZone: city.timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+
+    return {
+      ...city,
+      currentTime: liveClockFmt.format(now),
+      isDaytime: hourNum >= 6 && hourNum < 18,
+      liveWindow: `${schedFmt.format(startDate)}–${schedFmt.format(endDate)}`,
+    };
+  });
+}
+

@@ -43,6 +43,7 @@ import {
   type BeautyFilterSettings,
 } from "@/lib/webgl-beauty-camera";
 import { BeautyVideoCallStudio } from "./BeautyVideoCallStudio";
+import { VjTikTokWeeklyManager } from "./VjTikTokWeeklyManager";
 
 const VJ_PIN_STORAGE = "vj_dolly_admin_pin_session";
 const VJ_RINGTONE_STORAGE = "vj_dolly_studio_ringtone_v1";
@@ -1270,6 +1271,12 @@ export function VjStudioAppView() {
               </button>
             </div>
           </div>
+
+          <VjTikTokWeeklyManager
+            adminPin={activePin}
+            apiBase={apiBase}
+            onToast={showToast}
+          />
         </div>
       )}
 
