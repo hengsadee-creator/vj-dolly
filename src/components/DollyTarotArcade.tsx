@@ -235,32 +235,26 @@ function getZodiacFromBirthday(dateStr: string, isThai: boolean): string | null 
   if (parts.length !== 3) return null;
   const month = Number(parts[1]);
   const day = Number(parts[2]);
-  if (!month || !day) return null;
+  if (!month || !day || month < 1 || month > 12) return null;
 
-  const signs: Array<{
-    m: number;
-    d: number;
-    th: string;
-    en: string;
-  }> = [
-    { m: 1, d: 20, th: "♑ ราศีมังกร", en: "♑ Capricorn" },
-    { m: 2, d: 19, th: "♒ ราศีกุมภ์", en: "♒ Aquarius" },
-    { m: 3, d: 21, th: "♓ ราศีมีน", en: "♓ Pisces" },
-    { m: 4, d: 20, th: "♈ ราศีเมษ", en: "♈ Aries" },
-    { m: 5, d: 21, th: "♉ ราศีพฤษภ", en: "♉ Taurus" },
-    { m: 6, d: 21, th: "♊ ราศีเมถุน", en: "♊ Gemini" },
-    { m: 7, d: 23, th: "♋ ราศีกรกฎ", en: "♋ Cancer" },
-    { m: 8, d: 23, th: "♌ ราศีสิงห์", en: "♌ Leo" },
-    { m: 9, d: 23, th: "♍ ราศีกันย์", en: "♍ Virgo" },
-    { m: 10, d: 23, th: "♎ ราศีตุลย์", en: "♎ Libra" },
-    { m: 11, d: 22, th: "♏ ราศีพิจิก", en: "♏ Scorpio" },
-    { m: 12, d: 22, th: "♐ ราศีธนู", en: "♐ Sagittarius" },
+  const md = month * 100 + day;
+  const ranges: Array<{ end: number; th: string; en: string }> = [
+    { end: 119, th: "♑ ราศีมังกร", en: "♑ Capricorn" },
+    { end: 218, th: "♒ ราศีกุมภ์", en: "♒ Aquarius" },
+    { end: 320, th: "♓ ราศีมีน", en: "♓ Pisces" },
+    { end: 419, th: "♈ ราศีเมษ", en: "♈ Aries" },
+    { end: 520, th: "♉ ราศีพฤษภ", en: "♉ Taurus" },
+    { end: 620, th: "♊ ราศีเมถุน", en: "♊ Gemini" },
+    { end: 722, th: "♋ ราศีกรกฎ", en: "♋ Cancer" },
+    { end: 822, th: "♌ ราศีสิงห์", en: "♌ Leo" },
+    { end: 922, th: "♍ ราศีกันย์", en: "♍ Virgo" },
+    { end: 1022, th: "♎ ราศีตุลย์", en: "♎ Libra" },
+    { end: 1121, th: "♏ ราศีพิจิก", en: "♏ Scorpio" },
+    { end: 1221, th: "♐ ราศีธนู", en: "♐ Sagittarius" },
+    { end: 1231, th: "♑ ราศีมังกร", en: "♑ Capricorn" },
   ];
 
-  const found =
-    day < signs[month - 1].d
-      ? signs[(month + 10) % 12]
-      : signs[month - 1];
+  const found = ranges.find((r) => md <= r.end) ?? ranges[0];
   return isThai ? found.th : found.en;
 }
 
