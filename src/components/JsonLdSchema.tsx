@@ -115,32 +115,22 @@ export function JsonLdSchema() {
       {
         "@type": "VideoObject",
         "@id": `${siteUrl}/#video-welcome`,
-        name: "VJ Dolly Official Welcome Greeting",
+        name: "VJ Dolly — MVP Queen Official Reel",
         description:
-          "Warm personal hello from VJ Dolly (@naomimouymumu), Dance VJ Thailand at TOP-1919.",
+          "Official MVP Queen highlight reel from VJ Dolly (@naomimouymumu), Dance VJ Thailand at TOP-1919.",
         thumbnailUrl: `${siteUrl}/videos/poster-welcome.jpg`,
         contentUrl: `${siteUrl}/videos/dolly-welcome.mp4`,
         uploadDate: "2026-12-14T00:00:00+07:00",
       },
       {
         "@type": "VideoObject",
-        "@id": `${siteUrl}/#video-reel-1`,
-        name: "VJ Dolly Dance Stage Reel 01 — TOP-1919",
+        "@id": `${siteUrl}/#video-stage-dance`,
+        name: "VJ Dolly Live Stage Dance — TOP-1919",
         description:
-          "Official stage dance performance clip by VJ Dolly (@naomimouymumu) at TOP-1919 Thailand.",
-        thumbnailUrl: `${siteUrl}/videos/poster-reel-1.jpg`,
-        contentUrl: `${siteUrl}/videos/dolly-reel-1.mp4`,
-        uploadDate: "2026-12-14T00:00:00+07:00",
-      },
-      {
-        "@type": "VideoObject",
-        "@id": `${siteUrl}/#video-reel-2`,
-        name: "VJ Dolly Midnight Dance Glow Reel 02",
-        description:
-          "Joyful dance reel and backstage energy from VJ Dolly (@naomimouymumu).",
-        thumbnailUrl: `${siteUrl}/videos/poster-reel-2.jpg`,
-        contentUrl: `${siteUrl}/videos/dolly-reel-2.mp4`,
-        uploadDate: "2026-12-14T00:00:00+07:00",
+          "Official live stage dance performance by VJ Dolly (@naomimouymumu) at TOP-1919 Thailand.",
+        thumbnailUrl: `${siteUrl}/videos/poster-stage-dance.jpg`,
+        contentUrl: `${siteUrl}/videos/dolly-stage-dance.mp4`,
+        uploadDate: "2026-12-08T00:00:00+07:00",
       },
       {
         "@type": "BreadcrumbList",

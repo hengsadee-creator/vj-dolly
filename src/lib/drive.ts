@@ -20,6 +20,12 @@ export interface GalleryMoment {
   source: "google-drive" | "local-fallback";
 }
 
+// Exclude non-Dolly VIP intro clips that should not appear in Dolly's personal photo/video gallery
+const EXCLUDED_DRIVE_FILE_IDS = new Set<string>([
+  "165J4YnANe7uZu25Yn9PvI4b9OlyQ3BLr",
+  "1HobO8-OdAbeKqxCQ05KZO9IoWQ47Wy13",
+]);
+
 const LOCAL_VERIFIED_VIDEOS: Record<
   string,
   { videoSrc: string; poster: string; caption: string }
@@ -27,17 +33,12 @@ const LOCAL_VERIFIED_VIDEOS: Record<
   "14a2SY0lQ9ENdDH_wWQR_GRgUB_HnudiY": {
     videoSrc: withBasePath("/videos/dolly-welcome.mp4"),
     poster: withBasePath("/videos/poster-welcome.jpg"),
-    caption: "VJ Dolly Official Welcome Reel",
+    caption: "VJ Dolly — MVP Queen Official Reel",
   },
-  "165J4YnANe7uZu25Yn9PvI4b9OlyQ3BLr": {
-    videoSrc: withBasePath("/videos/dolly-reel-1.mp4"),
-    poster: withBasePath("/videos/poster-reel-1.jpg"),
-    caption: "VJ Dolly Stage Dance Reel • @TOP-1919",
-  },
-  "1HobO8-OdAbeKqxCQ05KZO9IoWQ47Wy13": {
-    videoSrc: withBasePath("/videos/dolly-reel-2.mp4"),
-    poster: withBasePath("/videos/poster-reel-2.jpg"),
-    caption: "VJ Dolly Live Performance Clip",
+  "11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt": {
+    videoSrc: withBasePath("/videos/dolly-stage-dance.mp4"),
+    poster: withBasePath("/videos/poster-stage-dance.jpg"),
+    caption: "VJ Dolly Live Stage Dance • @TOP-1919",
   },
 };
 
@@ -178,16 +179,16 @@ function buildFallbackPayload(folderId: string): DriveMomentsPayload {
     source: "local-fallback",
   }));
 
-  // Include Dolly's 3 official verified compact MP4 dance & welcome videos with their exact extracted frame posters
+  // Include Dolly's 2 official verified compact MP4 videos with their exact extracted frame posters
   const videos: GalleryMoment[] = [
     {
       id: "14a2SY0lQ9ENdDH_wWQR_GRgUB_HnudiY",
       src: withBasePath("/videos/poster-welcome.jpg"),
       videoSrc: withBasePath("/videos/dolly-welcome.mp4"),
-      alt: "VJ Dolly Official Welcome Reel (@naomimouymumu)",
+      alt: "VJ Dolly — MVP Queen Official Reel (@naomimouymumu)",
       mediaType: "video",
       mimeType: "video/mp4",
-      caption: "VJ Dolly Official Welcome Reel",
+      caption: "VJ Dolly — MVP Queen Official Reel",
       width: 720,
       height: 1280,
       focalPoint: "50% 22%",
@@ -196,33 +197,18 @@ function buildFallbackPayload(folderId: string): DriveMomentsPayload {
       source: "local-fallback",
     },
     {
-      id: "165J4YnANe7uZu25Yn9PvI4b9OlyQ3BLr",
-      src: withBasePath("/videos/poster-reel-1.jpg"),
-      videoSrc: withBasePath("/videos/dolly-reel-1.mp4"),
-      alt: "VJ Dolly Official Dance Reel #1 (@TOP-1919)",
+      id: "11y-rVOfWH-xb9lrC3L9aXNfCJ5yGCxlt",
+      src: withBasePath("/videos/poster-stage-dance.jpg"),
+      videoSrc: withBasePath("/videos/dolly-stage-dance.mp4"),
+      alt: "VJ Dolly Live Stage Dance (@TOP-1919)",
       mediaType: "video",
       mimeType: "video/mp4",
-      caption: "VJ Dolly Stage Dance Reel • @TOP-1919",
+      caption: "VJ Dolly Live Stage Dance • @TOP-1919",
       width: 720,
       height: 1280,
-      focalPoint: "50% 45%",
+      focalPoint: "50% 25%",
       tag: "Video Reel",
-      capturedAt: "2026-12-12",
-      source: "local-fallback",
-    },
-    {
-      id: "1HobO8-OdAbeKqxCQ05KZO9IoWQ47Wy13",
-      src: withBasePath("/videos/poster-reel-2.jpg"),
-      videoSrc: withBasePath("/videos/dolly-reel-2.mp4"),
-      alt: "VJ Dolly Official Dance Reel #2 (@naomimouymumu)",
-      mediaType: "video",
-      mimeType: "video/mp4",
-      caption: "VJ Dolly Live Performance Clip",
-      width: 720,
-      height: 1280,
-      focalPoint: "50% 45%",
-      tag: "Video Reel",
-      capturedAt: "2026-12-11",
+      capturedAt: "2026-12-08",
       source: "local-fallback",
     },
   ];
@@ -288,7 +274,14 @@ async function fetchPublicEmbeddedDriveMedia(
       const rawName = match[2].trim();
       const isImg = IMAGE_EXT_REGEX.test(rawName);
       const isVid = VIDEO_EXT_REGEX.test(rawName);
-      if (!id || seen.has(id) || (!isImg && !isVid)) continue;
+      if (
+        !id ||
+        seen.has(id) ||
+        EXCLUDED_DRIVE_FILE_IDS.has(id) ||
+        (!isImg && !isVid)
+      ) {
+        continue;
+      }
       seen.add(id);
 
       const localVid = isVid ? LOCAL_VERIFIED_VIDEOS[id] : undefined;
@@ -391,7 +384,9 @@ export async function fetchDriveMoments(options?: {
         const data = (await res.json()) as { files?: DriveApiFile[] };
         const files = (data.files ?? []).filter(
           (f) =>
-            f.mimeType?.startsWith("image/") || f.mimeType?.startsWith("video/")
+            !EXCLUDED_DRIVE_FILE_IDS.has(f.id) &&
+            (f.mimeType?.startsWith("image/") ||
+              f.mimeType?.startsWith("video/"))
         );
 
         if (files.length > 0) {

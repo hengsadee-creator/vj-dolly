@@ -14,18 +14,18 @@ export const DOLLY_FLOW_MUSIC_URL =
 
 export const DEFAULT_DOLLY_TRACKS: DollyAudioTrack[] = [
   {
-    id: "dolly-stage-vibe-1",
-    title: "Dolly Stage Vibe — Track 01",
+    id: "dolly-stage-dance-1",
+    title: "TOP-1919 Stage Dance Vibe",
     artist: "VJ Dolly • @TOP-1919",
-    src: withBasePath("/videos/dolly-reel-1.mp4"),
+    src: withBasePath("/videos/dolly-stage-dance.mp4"),
     cover: PROFILE_CONFIG.heroAssets.primaryPortrait,
     source: "local",
   },
   {
-    id: "dolly-midnight-glow-2",
-    title: "Midnight Dance Glow — Track 02",
+    id: "dolly-mvp-queen-2",
+    title: "MVP Queen Theme — Dolly",
     artist: "VJ Dolly • @naomimouymumu",
-    src: withBasePath("/videos/dolly-reel-2.mp4"),
+    src: withBasePath("/videos/dolly-welcome.mp4"),
     cover: PROFILE_CONFIG.heroAssets.stagePortrait,
     source: "local",
   },
