@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { PROFILE_CONFIG } from "@/config/profile";
 import {
   DEFAULT_DOLLY_TRACKS,
@@ -13,25 +13,35 @@ import {
 export const dynamic = "force-dynamic";
 
 const AUDIO_EXT_REGEX = /\.(mp3|m4a|wav|ogg|aac|flac)$/i;
-const CACHE_TTL_MS = 60_000;
+const CACHE_TTL_MS = 15_000;
 
 let cachedTracks: { tracks: DollyAudioTrack[]; expiresAt: number } | null = null;
 const FALLBACK_TRACKS: DollyAudioTrack[] = DEFAULT_DOLLY_TRACKS;
 
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
 function formatTrackTitle(filename: string, index: number): string {
-  const clean = filename
+  const decoded = decodeHtmlEntities(filename);
+  const clean = decoded
     .replace(/\.[^/.]+$/, "")
     .replace(/[_-]+/g, " ")
     .trim();
   if (!clean || /^\d{8,}$/.test(clean)) {
-    return `VJ Dolly Theme — Track 0${index + 1}`;
+    return `VJ Dolly Track 0${index + 1}`;
   }
-  return clean.slice(0, 48);
+  return clean.slice(0, 52);
 }
 
 async function fetchPublicDriveAudio(folderId: string): Promise<DollyAudioTrack[]> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4500);
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(
       `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`,
@@ -56,7 +66,7 @@ async function fetchPublicDriveAudio(folderId: string): Promise<DollyAudioTrack[
 
     while ((match = entryRegex.exec(html)) !== null) {
       const id = match[1];
-      const rawName = match[2].trim();
+      const rawName = decodeHtmlEntities(match[2].trim());
       if (!id || seen.has(id) || !AUDIO_EXT_REGEX.test(rawName)) continue;
       seen.add(id);
 
@@ -81,9 +91,10 @@ async function fetchPublicDriveAudio(folderId: string): Promise<DollyAudioTrack[
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
   const now = Date.now();
-  if (cachedTracks && cachedTracks.expiresAt > now) {
+  if (!forceRefresh && cachedTracks && cachedTracks.expiresAt > now) {
     return NextResponse.json({
       tracks: cachedTracks.tracks,
       flowMusicUrl: DOLLY_FLOW_MUSIC_URL,
@@ -101,12 +112,12 @@ export async function GET() {
 
   if (apiKey || hasServiceAccount) {
     try {
-      const query = `'${folderId}' in parents and mimeType contains 'audio/' and trashed = false`;
+      const query = `'${folderId}' in parents and (mimeType contains 'audio/' or name contains '.mp3' or name contains '.m4a' or name contains '.wav') and trashed = false`;
       const params = new URLSearchParams({
         q: query,
         fields: "files(id,name,mimeType,modifiedTime)",
         orderBy: "modifiedTime desc",
-        pageSize: "10",
+        pageSize: "15",
         supportsAllDrives: "true",
         includeItemsFromAllDrives: "true",
       });
@@ -126,17 +137,22 @@ export async function GET() {
         const data = (await res.json()) as {
           files?: Array<{ id: string; name: string; mimeType?: string }>;
         };
-        tracks = (data.files ?? []).map((f, idx) => ({
-          id: f.id,
-          title: formatTrackTitle(f.name, idx),
-          artist: "VJ Dolly Official Playlist",
-          src: `/api/drive-audio/${encodeURIComponent(f.id)}`,
-          cover:
-            idx % 2 === 0
-              ? PROFILE_CONFIG.heroAssets.primaryPortrait
-              : PROFILE_CONFIG.heroAssets.stagePortrait,
-          source: "google-drive",
-        }));
+        tracks = (data.files ?? [])
+          .filter(
+            (f) =>
+              f.mimeType?.startsWith("audio/") || AUDIO_EXT_REGEX.test(f.name)
+          )
+          .map((f, idx) => ({
+            id: f.id,
+            title: formatTrackTitle(f.name, idx),
+            artist: "VJ Dolly Official Playlist",
+            src: `/api/drive-audio/${encodeURIComponent(f.id)}`,
+            cover:
+              idx % 2 === 0
+                ? PROFILE_CONFIG.heroAssets.primaryPortrait
+                : PROFILE_CONFIG.heroAssets.stagePortrait,
+            source: "google-drive",
+          }));
       }
     } catch {
       // Fallback to public Drive folder discovery below

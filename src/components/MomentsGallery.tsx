@@ -1,9 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { Cloud, Expand, Film, Heart, Play, RefreshCw, Sparkles } from "lucide-react";
+import {
+  Cloud,
+  Expand,
+  Film,
+  Heart,
+  Play,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
@@ -52,14 +66,15 @@ export function MomentsGallery({
   const [filter, setFilter] = useState<"all" | "photos" | "videos" | "loved">(
     "all"
   );
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [loadedThumbs, setLoadedThumbs] = useState<Record<string, boolean>>({});
 
   const syncLatestDriveMoments = useCallback(async () => {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
     const isStaticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
-    const publicDriveApiKey = process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY?.trim();
+    const publicDriveApiKey =
+      process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY?.trim();
 
     setIsSyncing(true);
     try {
@@ -122,7 +137,7 @@ export function MomentsGallery({
                   mimeType: f.mimeType,
                   alt: `VJ Dolly — ${f.name}`,
                   caption: isVid
-                    ? "Official Dance Reel • VJ Dolly 🎬"
+                    ? "Official Dance Reel • VJ Dolly"
                     : "Official Moment • VJ Dolly",
                   width: f.imageMediaMetadata?.width ?? 1080,
                   height: f.imageMediaMetadata?.height ?? (isVid ? 1920 : 1440),
@@ -146,7 +161,7 @@ export function MomentsGallery({
         }
       }
     } catch {
-      // Keep current gallery items seamlessly
+      // Keep current items cleanly
     } finally {
       setIsSyncing(false);
     }
@@ -226,6 +241,13 @@ export function MomentsGallery({
     return limit ? base.slice(0, limit) : base;
   }, [filter, limit, lovedIds, moments.items]);
 
+  const handleSelectFilter = (
+    nextFilter: "all" | "photos" | "videos" | "loved"
+  ) => {
+    setActiveId(null);
+    setFilter(nextFilter);
+  };
+
   const getCaption = (item: GalleryMoment) => {
     if (item.captionKey) {
       return dict.gallery.captions[item.captionKey];
@@ -233,269 +255,217 @@ export function MomentsGallery({
     return item.caption ?? item.alt;
   };
 
-  const getEditorialSpanClass = (idx: number) => {
-    const pattern = idx % 6;
-    switch (pattern) {
-      case 0:
-        return "md:col-span-5 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[500px]";
-      case 1:
-        return "md:col-span-7 md:row-span-2 aspect-[3/4] md:aspect-auto md:min-h-[500px]";
-      case 2:
-        return "md:col-span-4 aspect-[3/4] md:min-h-[360px]";
-      case 3:
-        return "md:col-span-4 aspect-[4/5] md:min-h-[360px]";
-      case 4:
-        return "md:col-span-4 aspect-[3/4] md:min-h-[360px]";
-      default:
-        return "md:col-span-12 aspect-[3/4] md:aspect-[16/9] md:min-h-[340px]";
-    }
-  };
-
   return (
     <section
       id="moments"
       className={`mx-auto w-full max-w-6xl px-4 sm:px-6 ${
-        compactTop ? "mt-6" : "mt-16 sm:mt-24"
+        compactTop ? "mt-6" : "mt-20 sm:mt-28"
       }`}
     >
-      {/* Editorial Section Header + Auto-Sync + Filter Bar */}
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.25 }}
-        transition={{ duration: 0.55 }}
-        className="mb-8 flex flex-col gap-5 sm:mb-10 md:flex-row md:items-end md:justify-between"
-      >
+      {/* Editorial Section Header + Filter Bar */}
+      <div className="mb-8 flex flex-col gap-5 sm:mb-10 md:flex-row md:items-end md:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[11px] font-semibold tracking-[0.26em] text-[#ff4d94] uppercase">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <p className="text-[11px] font-semibold tracking-[0.24em] text-[#d9a679] uppercase">
               {dict.gallery.eyebrow}
             </p>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/18 bg-[#ff4d94]/10 px-2.5 py-0.5 text-[10px] font-medium text-[#ffd6e9]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-[#9b8f96]">
               {moments.source === "google-drive" ? (
                 <>
-                  <Cloud className="h-3 w-3 text-[#ff4d94]" />
+                  <Cloud className="h-3 w-3 text-[#d9a679]" />
                   {onboarding.driveAutoSyncBadge}
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-3 w-3 text-[#ff4d94]" />
+                  <Sparkles className="h-3 w-3 text-[#d9a679]" />
                   {dict.gallery.curatedArchive}
                 </>
               )}
             </span>
           </div>
 
-          <h2 className="mt-1.5 font-[family-name:var(--font-display)] text-3xl font-bold tracking-tight text-[#fff5f9] sm:text-5xl">
+          <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-bold tracking-tight text-[#faf6f8] sm:text-4xl">
             {dict.gallery.title}
           </h2>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#b6a3ae]">
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#a89ca3]">
             {dict.gallery.subtitle}
           </p>
         </div>
 
-        {/* Filter + Live Drive Sync Button */}
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-end">
-          <button
-            id="gallery-filter-all"
-            type="button"
-            onClick={() => setFilter("all")}
-            className={`rounded-full border px-4 py-2 text-xs font-semibold transition-all ${
-              filter === "all"
-                ? "border-[#ff4d94] bg-[#ff4d94] text-white shadow-[0_8px_24px_-8px_rgba(255,46,136,0.8)]"
-                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
-            }`}
-          >
-            {dict.gallery.allFilter} ({moments.items.length})
-          </button>
-
-          <button
-            id="gallery-filter-photos"
-            type="button"
-            onClick={() => setFilter("photos")}
-            className={`rounded-full border px-3.5 py-2 text-xs font-semibold transition-all ${
-              filter === "photos"
-                ? "border-[#ff4d94] bg-[#ff4d94] text-white"
-                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
-            }`}
-          >
-            {ui.galleryPhotosFilter} ({photoCount})
-          </button>
-
-          <button
-            id="gallery-filter-videos"
-            type="button"
-            onClick={() => setFilter("videos")}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all ${
-              filter === "videos"
-                ? "border-[#ff4d94] bg-[#ff4d94] text-white"
-                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
-            }`}
-          >
-            <Film className="h-3.5 w-3.5 text-[#ffb6d9]" />
-            <span>
-              {ui.galleryVideosFilter} ({videoCount})
-            </span>
-          </button>
-
-          <button
-            id="gallery-filter-loved"
-            type="button"
-            onClick={() => setFilter("loved")}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all ${
-              filter === "loved"
-                ? "border-[#ff4d94] bg-[#ff4d94] text-white shadow-[0_8px_24px_-8px_rgba(255,46,136,0.8)]"
-                : "border-[#ffb6d9]/18 bg-[#15111c]/80 text-[#d4c1cc] hover:border-[#ff4d94]/45 hover:text-white"
-            }`}
-          >
-            <Heart
-              className={`h-3.5 w-3.5 ${
-                lovedCount > 0 && filter !== "loved"
-                  ? "fill-[#ff4d94] text-[#ff4d94]"
-                  : ""
-              }`}
-            />
-            <span>
-              {dict.gallery.favoritesFilter} ({lovedCount})
-            </span>
-          </button>
+        {/* Clean Segmented Filter Row */}
+        <div className="flex flex-wrap items-center gap-1.5 self-start md:self-end">
+          {(
+            [
+              {
+                key: "all",
+                id: "gallery-filter-all",
+                label: `${dict.gallery.allFilter} (${moments.items.length})`,
+              },
+              {
+                key: "photos",
+                id: "gallery-filter-photos",
+                label: `${ui.galleryPhotosFilter} (${photoCount})`,
+              },
+              {
+                key: "videos",
+                id: "gallery-filter-videos",
+                label: `${ui.galleryVideosFilter} (${videoCount})`,
+              },
+              {
+                key: "loved",
+                id: "gallery-filter-loved",
+                label: `${dict.gallery.favoritesFilter} (${lovedCount})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = filter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                id={tab.id}
+                type="button"
+                onClick={() => handleSelectFilter(tab.key)}
+                className={`rounded-full px-3.5 py-2 text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-[#faf6f8] text-[#0b0a0e]"
+                    : "border border-white/10 bg-white/[0.03] text-[#c7bcc2] hover:border-white/20 hover:text-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
 
           <button
             id="gallery-sync-drive-btn"
             type="button"
             disabled={isSyncing}
             onClick={() => void syncLatestDriveMoments()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#ffb6d9]/18 bg-[#15111c]/80 px-3.5 py-2 text-xs font-medium text-[#ffd6e9] transition-all hover:border-[#ff4d94]/50 hover:text-white disabled:opacity-60"
+            aria-label={onboarding.driveRefreshBtn}
+            className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[#d9a679] transition-colors hover:border-white/25 hover:text-white disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-[#ff4d94] ${
-                isSyncing ? "animate-spin" : ""
-              }`}
+              className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`}
             />
-            <span>
-              {isSyncing ? onboarding.driveRefreshing : onboarding.driveRefreshBtn}
-            </span>
           </button>
         </div>
-      </motion.div>
+      </div>
 
-      {/* Editorial Masonry / Bento Grid */}
+      {/* Uniform Clean Editorial Grid — Exact 1:1 Media Thumbnail Fidelity */}
       {visibleItems.length === 0 ? (
-        <div className="glass-dolly flex flex-col items-center justify-center rounded-[28px] px-6 py-16 text-center">
-          <Heart className="h-9 w-9 text-[#ff4d94]/70" />
-          <p className="mt-4 max-w-sm text-sm text-[#cbb7c3]">
+        <div className="editorial-card flex flex-col items-center justify-center rounded-[24px] px-6 py-16 text-center">
+          <Heart className="h-8 w-8 text-[#a89ca3]" />
+          <p className="mt-3 max-w-sm text-sm text-[#a89ca3]">
             {dict.gallery.emptyFavorites}
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-12">
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
           {visibleItems.map((item, idx) => {
             const isLoved = Boolean(lovedIds[item.id]);
-            const spanClass =
-              visibleItems.length >= 4
-                ? getEditorialSpanClass(idx)
-                : "col-span-1 md:col-span-4 aspect-[3/4]";
-            const fallbackPoster =
-              PROFILE_CONFIG.fallbackMoments[
-                idx % PROFILE_CONFIG.fallbackMoments.length
-              ].src;
-            const resolvedSrc = failedThumbs[item.id]
-              ? fallbackPoster
-              : item.src;
+            const isVideo = item.mediaType === "video";
+            const thumbFailed = Boolean(failedThumbs[item.id]);
 
             return (
               <motion.article
                 key={item.id}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.12 }}
                 transition={{
-                  duration: 0.52,
-                  delay: Math.min(idx * 0.06, 0.24),
-                  ease: [0.22, 1, 0.36, 1],
+                  duration: 0.42,
+                  delay: Math.min(idx * 0.05, 0.2),
                 }}
-                className={`group relative overflow-hidden rounded-[24px] border border-[#ffb6d9]/16 bg-[#131019] shadow-[0_20px_50px_-22px_rgba(0,0,0,0.85)] transition-all duration-300 hover:border-[#ff4d94]/55 hover:shadow-[0_24px_60px_-18px_rgba(255,46,136,0.34)] sm:rounded-[28px] ${spanClass}`}
+                className="group relative aspect-[3/4] overflow-hidden rounded-[22px] border border-white/10 bg-[#121016] transition-all duration-300 hover:border-white/24"
               >
                 <button
                   type="button"
-                  onClick={() => setActiveIndex(idx)}
-                  className="relative block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d94]"
+                  onClick={() => setActiveId(item.id)}
+                  className="relative block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e85d8a]"
                 >
-                  {!loadedThumbs[item.id] && (
+                  {!loadedThumbs[item.id] && !thumbFailed && (
                     <div
                       aria-hidden="true"
                       className="dolly-skeleton absolute inset-0"
                     />
                   )}
-                  <Image
-                    src={resolvedSrc}
-                    alt={item.alt}
-                    fill
-                    unoptimized={resolvedSrc.startsWith("/api/")}
-                    sizes="(max-width: 768px) 48vw, (max-width: 1200px) 42vw, 560px"
-                    className={`object-cover transition-all duration-700 ease-out group-hover:scale-[1.045] ${
-                      loadedThumbs[item.id] ? "opacity-100" : "opacity-0"
-                    }`}
-                    style={{ objectPosition: item.focalPoint }}
-                    onLoad={() => {
-                      if (!loadedThumbs[item.id]) {
-                        setLoadedThumbs((prev) => ({
-                          ...prev,
-                          [item.id]: true,
-                        }));
-                      }
-                    }}
-                    onError={() => {
-                      if (!failedThumbs[item.id]) {
-                        setFailedThumbs((prev) => ({
-                          ...prev,
-                          [item.id]: true,
-                        }));
-                      }
-                      if (!loadedThumbs[item.id]) {
-                        setLoadedThumbs((prev) => ({
-                          ...prev,
-                          [item.id]: true,
-                        }));
-                      }
-                    }}
-                  />
 
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#09090d]/88 via-[#09090d]/15 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95" />
-
-                  <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border border-[#ffd6e9]/22 bg-[#09090d]/60 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-[#ffd6e9] uppercase backdrop-blur-md">
-                    {item.mediaType === "video" && (
-                      <Film className="h-3 w-3 text-[#ff4d94]" />
-                    )}
-                    {item.tag}
-                  </span>
-
-                  {item.mediaType === "video" && (
-                    <span className="pointer-events-none absolute top-1/2 left-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[#ffd6e9]/50 bg-[#ff4d94]/80 text-white shadow-[0_0_32px_rgba(255,46,136,0.85)] backdrop-blur-md transition-transform duration-300 group-hover:scale-110">
-                      <Play className="ml-0.5 h-6 w-6 fill-white" />
-                    </span>
+                  {/* NEVER substitute an unrelated portrait photo if thumbnail fails! */}
+                  {thumbFailed ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#17131e] to-[#0d0b11] p-4 text-center">
+                      <Film className="h-7 w-7 text-[#d9a679]/75" />
+                      <span className="text-[11px] font-medium text-[#c7bcc2]">
+                        {isVideo ? "Tap to Play Reel" : "Official Moment"}
+                      </span>
+                    </div>
+                  ) : (
+                    <Image
+                      src={item.src}
+                      alt={item.alt}
+                      fill
+                      unoptimized={item.src.startsWith("/api/")}
+                      sizes="(max-width: 768px) 48vw, 280px"
+                      className={`object-cover transition-all duration-700 ease-out group-hover:scale-[1.04] ${
+                        loadedThumbs[item.id] ? "opacity-100" : "opacity-0"
+                      }`}
+                      style={{ objectPosition: item.focalPoint }}
+                      onLoad={() => {
+                        if (!loadedThumbs[item.id]) {
+                          setLoadedThumbs((prev) => ({
+                            ...prev,
+                            [item.id]: true,
+                          }));
+                        }
+                      }}
+                      onError={() => {
+                        if (!failedThumbs[item.id]) {
+                          setFailedThumbs((prev) => ({
+                            ...prev,
+                            [item.id]: true,
+                          }));
+                        }
+                        if (!loadedThumbs[item.id]) {
+                          setLoadedThumbs((prev) => ({
+                            ...prev,
+                            [item.id]: true,
+                          }));
+                        }
+                      }}
+                    />
                   )}
 
-                  <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 sm:inset-x-4 sm:bottom-4">
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/10 to-transparent" />
+
+                  {isVideo && (
+                    <>
+                      <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-white uppercase backdrop-blur-md">
+                        <Film className="h-3 w-3 text-[#e85d8a]" />
+                        Video
+                      </span>
+                      <span className="pointer-events-none absolute top-1/2 left-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-black/55 text-white backdrop-blur-md transition-transform duration-300 group-hover:scale-110 group-hover:bg-[#e85d8a]">
+                        <Play className="ml-0.5 h-5 w-5 fill-white" />
+                      </span>
+                    </>
+                  )}
+
+                  <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="line-clamp-2 text-xs font-medium leading-snug text-[#fff5f9] sm:text-sm">
+                      <p className="line-clamp-1 text-xs font-medium text-[#faf6f8]">
                         {getCaption(item)}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-[#cbb6c2]">
+                      <p className="mt-0.5 text-[10px] text-[#b4a9af]">
                         {item.capturedAt}
                       </p>
                     </div>
-
-                    <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ffd6e9]/25 bg-[#09090d]/55 text-[#fff5f9] opacity-0 backdrop-blur-md transition-all duration-300 group-hover:opacity-100 sm:flex">
+                    <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/50 text-white opacity-0 backdrop-blur-md transition-opacity group-hover:opacity-100 sm:flex">
                       <Expand className="h-3.5 w-3.5" />
                     </span>
                   </div>
                 </button>
 
-                <motion.button
+                <button
                   id={`love-moment-${item.id}`}
                   type="button"
-                  whileTap={{ scale: 0.82 }}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggleLove(item.id);
@@ -506,18 +476,16 @@ export function MomentsGallery({
                       : dict.gallery.loveTooltip
                   }
                   aria-pressed={isLoved}
-                  className={`absolute top-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-all ${
+                  className={`absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md transition-colors ${
                     isLoved
-                      ? "border-[#ff4d94] bg-[#ff4d94]/30 text-[#ff4d94] shadow-[0_0_20px_rgba(255,46,136,0.6)]"
-                      : "border-[#ffd6e9]/24 bg-[#09090d]/55 text-[#fff5f9]/85 hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/20 hover:text-[#ffb6d9]"
+                      ? "bg-[#e85d8a] text-white"
+                      : "bg-black/45 text-white/80 hover:bg-black/75 hover:text-white"
                   }`}
                 >
                   <Heart
-                    className={`h-4 w-4 transition-transform ${
-                      isLoved ? "scale-110 fill-[#ff4d94] text-[#ff4d94]" : ""
-                    }`}
+                    className={`h-3.5 w-3.5 ${isLoved ? "fill-white" : ""}`}
                   />
-                </motion.button>
+                </button>
               </motion.article>
             );
           })}
@@ -526,10 +494,10 @@ export function MomentsGallery({
 
       <LightboxModal
         items={visibleItems}
-        activeIndex={activeIndex}
+        activeId={activeId}
         lovedIds={lovedIds}
-        onClose={() => setActiveIndex(null)}
-        onChangeIndex={setActiveIndex}
+        onClose={() => setActiveId(null)}
+        onSelectId={(nextId) => setActiveId(nextId)}
         onToggleLove={toggleLove}
       />
     </section>

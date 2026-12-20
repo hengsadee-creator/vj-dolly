@@ -118,7 +118,7 @@ export function JsonLdSchema() {
         name: "VJ Dolly Official Welcome Greeting",
         description:
           "Warm personal hello from VJ Dolly (@naomimouymumu), Dance VJ Thailand at TOP-1919.",
-        thumbnailUrl: `${siteUrl}/moments/dolly-05.jpg`,
+        thumbnailUrl: `${siteUrl}/videos/poster-welcome.jpg`,
         contentUrl: `${siteUrl}/videos/dolly-welcome.mp4`,
         uploadDate: "2026-12-14T00:00:00+07:00",
       },
@@ -128,7 +128,7 @@ export function JsonLdSchema() {
         name: "VJ Dolly Dance Stage Reel 01 — TOP-1919",
         description:
           "Official stage dance performance clip by VJ Dolly (@naomimouymumu) at TOP-1919 Thailand.",
-        thumbnailUrl: `${siteUrl}/moments/dolly-02.jpg`,
+        thumbnailUrl: `${siteUrl}/videos/poster-reel-1.jpg`,
         contentUrl: `${siteUrl}/videos/dolly-reel-1.mp4`,
         uploadDate: "2026-12-14T00:00:00+07:00",
       },
@@ -138,7 +138,7 @@ export function JsonLdSchema() {
         name: "VJ Dolly Midnight Dance Glow Reel 02",
         description:
           "Joyful dance reel and backstage energy from VJ Dolly (@naomimouymumu).",
-        thumbnailUrl: `${siteUrl}/moments/dolly-03.jpg`,
+        thumbnailUrl: `${siteUrl}/videos/poster-reel-2.jpg`,
         contentUrl: `${siteUrl}/videos/dolly-reel-2.mp4`,
         uploadDate: "2026-12-14T00:00:00+07:00",
       },
