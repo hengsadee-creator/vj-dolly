@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion, type PanInfo } from "framer-motion";
 import { ChevronLeft, ChevronRight, Heart, X } from "lucide-react";
+import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { GalleryMoment } from "@/lib/drive";
 
@@ -25,6 +26,7 @@ export function LightboxModal({
   onToggleLove,
 }: LightboxModalProps) {
   const { dict } = useLanguage();
+  const [failedLightboxIds, setFailedLightboxIds] = useState<Record<string, boolean>>({});
   const isOpen = activeIndex !== null && items[activeIndex] !== undefined;
   const activeItem = isOpen ? items[activeIndex] : null;
 
@@ -164,6 +166,7 @@ export function LightboxModal({
                     controls
                     autoPlay
                     playsInline
+                    preload="metadata"
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -190,14 +193,29 @@ export function LightboxModal({
                 className="relative flex h-[68vh] w-full max-w-xl cursor-grab items-center justify-center overflow-hidden rounded-[28px] border border-[#ffb6d9]/22 bg-[#110e16] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.95)] active:cursor-grabbing sm:h-[76vh]"
               >
                 <Image
-                  src={activeItem.src}
+                  src={
+                    failedLightboxIds[activeItem.id]
+                      ? PROFILE_CONFIG.heroAssets.primaryPortrait
+                      : activeItem.src
+                  }
                   alt={activeItem.alt}
                   fill
-                  unoptimized={activeItem.src.startsWith("/api/")}
+                  unoptimized={
+                    !failedLightboxIds[activeItem.id] &&
+                    activeItem.src.startsWith("/api/")
+                  }
                   sizes="(max-width: 768px) 94vw, 640px"
                   className="object-contain select-none"
                   draggable={false}
                   priority
+                  onError={() => {
+                    if (!failedLightboxIds[activeItem.id]) {
+                      setFailedLightboxIds((prev) => ({
+                        ...prev,
+                        [activeItem.id]: true,
+                      }));
+                    }
+                  }}
                 />
               </motion.div>
             )}

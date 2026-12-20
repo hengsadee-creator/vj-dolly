@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -17,6 +18,10 @@ import { useLanguage } from "@/i18n/LanguageContext";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
 import type { DriveMomentsPayload } from "@/lib/drive";
 import { ClockScheduleModule } from "./ClockScheduleModule";
+import {
+  DollySupporterExperience,
+  PlatformWelcomeRibbon,
+} from "./DollySupporterExperience";
 import { DualLinksHub } from "./DualLinksHub";
 import { HeroSection } from "./HeroSection";
 import { MomentsGallery } from "./MomentsGallery";
@@ -33,6 +38,31 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
 
   const introVideoRef = useRef<HTMLVideoElement>(null);
   const [introMuted, setIntroMuted] = useState(true);
+  const [introVideoFailed, setIntroVideoFailed] = useState(false);
+
+  // Smoothly play welcome video only while visible in viewport (saves mobile battery & prevents frame drops)
+  useEffect(() => {
+    const video = introVideoRef.current;
+    if (!video || introVideoFailed || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          void video.play().catch(() => {});
+        } else if (!video.paused) {
+          video.pause();
+        }
+      },
+      { threshold: 0.2 }
+    );
+
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, [introVideoFailed]);
 
   const toggleIntroMute = () => {
     const next = !introMuted;
@@ -48,23 +78,37 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
       {/* 1. Focused Editorial Hero (Emotional Connection First) */}
       <HeroSection liveStatus={liveStatus} />
 
+      {/* 1B. Platform-Aware Personal Welcome Ribbon (TikTok/IG/FB/LINE/Google/Direct) */}
+      <PlatformWelcomeRibbon />
+
       {/* 2. Authentic Intro / Verification Video Banner (Builds Immediate International Trust) */}
-      <section className="mx-auto mt-10 w-full max-w-6xl px-4 sm:mt-14 sm:px-6">
+      <section className="mx-auto mt-8 w-full max-w-6xl px-4 sm:mt-12 sm:px-6">
         <div className="glass-dolly relative overflow-hidden rounded-[32px] p-5 sm:p-7">
           <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12">
             {/* Portrait 9:16 Verification Welcome Video */}
             <div className="relative mx-auto aspect-[9/16] w-full max-w-[270px] overflow-hidden rounded-[26px] border border-[#ffb6d9]/30 bg-[#0d0a12] shadow-[0_24px_60px_-20px_rgba(255,46,136,0.55)] md:col-span-4 md:max-w-[260px]">
-              <video
-                ref={introVideoRef}
-                src={withBasePath("/videos/dolly-welcome.mp4")}
-                poster={PROFILE_CONFIG.heroAssets.primaryPortrait}
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="metadata"
-                className="h-full w-full object-cover"
-              />
+              {introVideoFailed ? (
+                <Image
+                  src={PROFILE_CONFIG.heroAssets.primaryPortrait}
+                  alt="VJ Dolly welcome portrait"
+                  fill
+                  sizes="270px"
+                  className="object-cover"
+                  style={{ objectPosition: "50% 24%" }}
+                />
+              ) : (
+                <video
+                  ref={introVideoRef}
+                  src={withBasePath("/videos/dolly-welcome.mp4")}
+                  poster={PROFILE_CONFIG.heroAssets.primaryPortrait}
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  onError={() => setIntroVideoFailed(true)}
+                  className="h-full w-full object-cover"
+                />
+              )}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
 
               <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-black/65 px-2.5 py-1 text-[10px] font-bold text-emerald-300 backdrop-blur-md">
@@ -72,24 +116,26 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
                 <span>{ui.introVerifiedBadge}</span>
               </span>
 
-              <button
-                id="intro-video-unmute-btn"
-                type="button"
-                onClick={toggleIntroMute}
-                className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-[#ff4d94]"
-              >
-                {introMuted ? (
-                  <>
-                    <VolumeX className="h-3.5 w-3.5 text-[#ff7bb6]" />
-                    <span>{ui.introTapUnmute}</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
-                    <span>{ui.introTapMute}</span>
-                  </>
-                )}
-              </button>
+              {!introVideoFailed && (
+                <button
+                  id="intro-video-unmute-btn"
+                  type="button"
+                  onClick={toggleIntroMute}
+                  className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition-colors hover:bg-[#ff4d94]"
+                >
+                  {introMuted ? (
+                    <>
+                      <VolumeX className="h-3.5 w-3.5 text-[#ff7bb6]" />
+                      <span>{ui.introTapUnmute}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                      <span>{ui.introTapMute}</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Welcome Copy & Direct 1-on-1 Video Call CTA */}
@@ -129,6 +175,9 @@ export function HomePortalView({ initialMoments }: HomePortalViewProps) {
           </div>
         </div>
       </section>
+
+      {/* 2B. Warm Lucky Charm Story, Interactive Good-Luck Spark, TOP-1919 Voluntary Gift Magic & Viral Share */}
+      <DollySupporterExperience />
 
       {/* 3. Live Thailand Clock & Personal Local Showtime */}
       <ClockScheduleModule isLive={liveStatus.isLive} />

@@ -292,12 +292,13 @@ async function fetchPublicEmbeddedDriveMedia(
       seen.add(id);
 
       const localVid = isVid ? LOCAL_VERIFIED_VIDEOS[id] : undefined;
+      const isHeic = /\.(heic|heif)$/i.test(rawName);
       const caption = localVid?.caption ?? cleanFileCaption(rawName, isVid);
       results.push({
         id,
         src: localVid
           ? localVid.poster
-          : isVid
+          : isVid || isHeic
             ? `/api/drive-image/${encodeURIComponent(id)}?thumb=1`
             : useDirectCdnUrl
               ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`
@@ -396,6 +397,8 @@ export async function fetchDriveMoments(options?: {
         if (files.length > 0) {
           const items: GalleryMoment[] = files.map((file, idx) => {
             const isVid = file.mimeType.startsWith("video/");
+            const isHeic =
+              /heic|heif/i.test(file.mimeType) || /\.(heic|heif)$/i.test(file.name);
             const localVid = isVid ? LOCAL_VERIFIED_VIDEOS[file.id] : undefined;
             const caption =
               localVid?.caption ?? cleanFileCaption(file.name, isVid);
@@ -403,7 +406,7 @@ export async function fetchDriveMoments(options?: {
               id: file.id,
               src: localVid
                 ? localVid.poster
-                : isVid
+                : isVid || isHeic
                   ? `/api/drive-image/${encodeURIComponent(file.id)}?thumb=1`
                   : isStaticExport
                     ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(file.id)}=w1400`

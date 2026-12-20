@@ -4,10 +4,21 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ExternalLink, Radio, Sparkles, Video } from "lucide-react";
+import {
+  ExternalLink,
+  MessageCircleHeart,
+  Music2,
+  Radio,
+  Sparkles,
+  Video,
+} from "lucide-react";
 import { PROFILE_CONFIG } from "@/config/profile";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { getPortalUiCopy } from "@/i18n/portalCopy";
+import {
+  DOLLY_MUSIC_STATE_EVENT,
+  DOLLY_MUSIC_TOGGLE_EVENT,
+} from "@/lib/audio";
 import type { LiveStatusResponse } from "@/lib/tiktok-live";
 import { getThailandClockSnapshot } from "@/lib/time";
 
@@ -15,11 +26,16 @@ interface HeroSectionProps {
   liveStatus: LiveStatusResponse | null;
 }
 
+const DOLLY_DIRECT_TIKTOK_URL =
+  "https://www.tiktok.com/@naomimouymumu?_r=1&_t=ZS-9CNbhwWcdVJ";
+
 export function HeroSection({ liveStatus }: HeroSectionProps) {
   const { lang, dict, locale } = useLanguage();
   const ui = getPortalUiCopy(lang);
+  const isThai = lang === "th";
   const [countdownText, setCountdownText] = useState<string>("");
   const [inWindow, setInWindow] = useState<boolean>(false);
+  const [musicPlaying, setMusicPlaying] = useState<boolean>(false);
 
   useEffect(() => {
     const tick = () => {
@@ -38,6 +54,17 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
     return () => window.clearInterval(id);
   }, [dict.hero.hoursShort, dict.hero.minutesShort, dict.hero.secondsShort, locale]);
 
+  useEffect(() => {
+    const onMusicState = (event: Event) => {
+      const custom = event as CustomEvent<{ isPlaying?: boolean }>;
+      setMusicPlaying(Boolean(custom.detail?.isPlaying));
+    };
+    window.addEventListener(DOLLY_MUSIC_STATE_EVENT, onMusicState);
+    return () => {
+      window.removeEventListener(DOLLY_MUSIC_STATE_EVENT, onMusicState);
+    };
+  }, []);
+
   const isLive = Boolean(liveStatus?.isLive);
   const isDollyLive = liveStatus?.activeChannel === "dolly";
   const isRoomLive = liveStatus?.activeChannel === "room";
@@ -45,6 +72,24 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
   const liveCtaHref = isRoomLive
     ? `https://www.tiktok.com/@${PROFILE_CONFIG.agencyTiktokUsername}/live`
     : `https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}/live`;
+
+  const marqueeItems = isThai
+    ? [
+        "✨ VJ DOLLY • @naomimouymumu",
+        "💃 ดาวเด่นห้องเต้น TOP-1919 (@top1919s)",
+        "🌸 นุ่มนิ่ม อบอุ่น ยิ้มหวาน พลังบวกแห่งความโชคดี",
+        "💬 ทักแชทใน TikTok ได้เลย ดอลลี่ตอบเองทุกข้อความ",
+        "🌍 วิดีโอคอลแปลสด 13 ภาษาทั่วโลก",
+        "⏰ ไลฟ์สดทุกวัน 04:00–08:00 น. เวลาไทย",
+      ]
+    : [
+        "✨ VJ DOLLY • @naomimouymumu",
+        "💃 OFFICIAL STAR AT TOP-1919 (@top1919s)",
+        "🌸 SOFT, CURVY & RADIANT • YOUR THAI LUCKY CHARM",
+        "💬 DM ME ON TIKTOK — DOLLY REPLIES PERSONALLY",
+        "🌍 1-ON-1 VIDEO CALL IN 13 LANGUAGES",
+        "⏰ DAILY SHOWTIME 04:00–08:00 ICT",
+      ];
 
   return (
     <section
@@ -116,7 +161,7 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             {dict.hero.officialPortal}
           </p>
 
-          <h1 className="mt-1.5 font-[family-name:var(--font-display)] text-5xl leading-[0.96] font-extrabold tracking-[-0.03em] text-[#fff5f9] sm:text-7xl lg:text-[5.25rem]">
+          <h1 className="mt-1.5 bg-gradient-to-r from-[#fff5f9] via-[#ffd6e9] to-[#ff8dbd] bg-clip-text font-[family-name:var(--font-display)] text-5xl leading-[0.96] font-extrabold tracking-[-0.03em] text-transparent sm:text-7xl lg:text-[5.25rem]">
             VJ DOLLY
           </h1>
 
@@ -127,10 +172,10 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
               {dict.hero.role}
             </span>
             <a
-              href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}`}
+              href={DOLLY_DIRECT_TIKTOK_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full border border-[#ffb6d9]/14 bg-[#16121c]/80 px-3 py-1 text-xs font-medium text-[#d5c2cd] transition-colors hover:border-[#ffb6d9]/35 hover:text-[#fff5f9]"
+              className="rounded-full border border-[#ffb6d9]/20 bg-[#16121c]/80 px-3 py-1 text-xs font-semibold text-[#ffe2f0] transition-colors hover:border-[#ff4d94] hover:bg-[#ff4d94]/18 hover:text-white"
             >
               @{PROFILE_CONFIG.tiktokUsername}
             </a>
@@ -149,8 +194,8 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             {dict.hero.bio}
           </p>
 
-          {/* Conditional Primary & Secondary CTAs: Hide "Join LIVE" completely when offline! */}
-          <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+          {/* Conditional Primary & Secondary CTAs + Direct TikTok DM + Music Trigger */}
+          <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             {isLive ? (
               <>
                 <a
@@ -184,27 +229,76 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
               </>
             ) : (
               <>
+                <a
+                  id="hero-tiktok-profile-cta"
+                  href={DOLLY_DIRECT_TIKTOK_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-extrabold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.8)]"
+                >
+                  <MessageCircleHeart className="h-4.5 w-4.5" />
+                  <span>
+                    {isThai
+                      ? "ทักคุยกับดอลลี่ใน TikTok (ตอบเอง!)"
+                      : "DM Dolly on TikTok (Replies Personally!)"}
+                  </span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-90" />
+                </a>
+
                 <Link
                   id="hero-video-call-cta"
                   href="/call"
-                  className="btn-dolly-primary inline-flex items-center justify-center gap-2.5 rounded-full px-7 py-4 text-sm font-bold tracking-wide shadow-[0_14px_38px_-8px_rgba(255,46,136,0.75)]"
+                  className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/28 bg-[#16121c]/85 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
                 >
-                  <Video className="h-4.5 w-4.5" />
+                  <Video className="h-4.5 w-4.5 text-[#ff4d94]" />
                   <span>{ui.heroVideoCallCta}</span>
                 </Link>
-
-                <a
-                  id="hero-tiktok-profile-cta"
-                  href={`https://www.tiktok.com/@${PROFILE_CONFIG.tiktokUsername}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border border-[#ffb6d9]/25 bg-[#16121c]/80 px-6 py-4 text-sm font-semibold text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:bg-[#ff4d94]/16 hover:text-white"
-                >
-                  <span>{dict.links.items.tiktokProfile.title}</span>
-                  <ExternalLink className="h-3.5 w-3.5 opacity-80" />
-                </a>
               </>
             )}
+
+            <button
+              id="hero-play-music-cta"
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(new Event(DOLLY_MUSIC_TOGGLE_EVENT))
+              }
+              className={`glass-card-interactive inline-flex items-center justify-center gap-2 rounded-full border px-5 py-4 text-sm font-semibold transition-all ${
+                musicPlaying
+                  ? "border-[#ff4d94] bg-[#ff4d94]/22 text-white shadow-[0_0_24px_-4px_rgba(255,46,136,0.7)]"
+                  : "border-[#ffb6d9]/22 bg-[#16121c]/80 text-[#ffd6e9] hover:border-[#ff4d94]/60 hover:text-white"
+              }`}
+            >
+              <Music2
+                className={`h-4 w-4 text-[#ff7bb6] ${
+                  musicPlaying ? "animate-bounce" : ""
+                }`}
+              />
+              <span>
+                {musicPlaying
+                  ? isThai
+                    ? "กำลังเล่นเพลงดอลลี่"
+                    : "Playing Music"
+                  : isThai
+                    ? "ฟังเพลงดอลลี่"
+                    : "Play Music"}
+              </span>
+            </button>
+          </div>
+
+          {/* Global Credibility & Warmth Trust Strip */}
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#cbb6c2]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {isThai
+                ? "รองรับแฟนคลับ 13 ภาษาทั่วโลก"
+                : "13 Global Languages Supported"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d94]" />
+              {isThai
+                ? "เปิดได้ทุกอุปกรณ์ iPhone • Android • iPad • PC"
+                : "Works on iPhone • Android • iPad • Desktop"}
+            </span>
           </div>
         </motion.div>
 
@@ -218,34 +312,34 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
           {/* Ambient rose halo behind portrait */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-4 rounded-[40px] opacity-50 blur-3xl"
+            className="pointer-events-none absolute -inset-4 rounded-[40px] opacity-55 blur-3xl"
             style={{
               background:
-                "radial-gradient(circle at 50% 45%, rgba(255, 77, 148, 0.36) 0%, rgba(255, 182, 217, 0.08) 52%, transparent 75%)",
+                "radial-gradient(circle at 50% 45%, rgba(255, 77, 148, 0.42) 0%, rgba(255, 182, 217, 0.1) 52%, transparent 75%)",
             }}
           />
 
           {/* Main Framed Portrait */}
-          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[34px] border border-[#ffb6d9]/26 bg-[#14111a] shadow-[0_32px_80px_-24px_rgba(0,0,0,0.88)]">
+          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-[34px] border border-[#ffb6d9]/28 bg-[#14111a] shadow-[0_32px_80px_-24px_rgba(0,0,0,0.88)]">
             <Image
               src={PROFILE_CONFIG.heroAssets.primaryPortrait}
-              alt={`${PROFILE_CONFIG.stageName} official portrait`}
+              alt={`${PROFILE_CONFIG.stageName} (@${PROFILE_CONFIG.tiktokUsername}) official portrait — Warm & Curvy Thai Dance VJ`}
               fill
               priority
               sizes="(max-width: 1024px) 92vw, 440px"
-              className="object-cover"
+              className="object-cover transition-transform duration-700 hover:scale-[1.03]"
               style={{ objectPosition: "50% 22%" }}
             />
             {/* Velvety bottom editorial vignette */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#09090d]/90 via-[#09090d]/35 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#09090d]/92 via-[#09090d]/35 to-transparent" />
 
             {/* Corner Editorial Stamps */}
             <div className="absolute inset-x-4 top-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 rounded-full border border-[#ffd6e9]/25 bg-[#09090d]/55 px-3 py-1 text-[11px] font-medium text-[#fff5f9] backdrop-blur-md">
+              <div className="flex items-center gap-1.5 rounded-full border border-[#ffd6e9]/25 bg-[#09090d]/60 px-3 py-1 text-[11px] font-medium text-[#fff5f9] backdrop-blur-md">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d94]" />
                 <span>@{PROFILE_CONFIG.tiktokUsername}</span>
               </div>
-              <span className="rounded-full border border-[#ffb6d9]/25 bg-[#ff4d94]/24 px-3 py-1 text-[11px] font-semibold text-[#fff5f9] backdrop-blur-md">
+              <span className="rounded-full border border-[#ffb6d9]/25 bg-[#ff4d94]/26 px-3 py-1 text-[11px] font-semibold text-[#fff5f9] backdrop-blur-md">
                 04:00–08:00 ICT
               </span>
             </div>
@@ -254,7 +348,7 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3">
               <div>
                 <p className="font-[family-name:var(--font-editorial)] text-lg italic text-[#ffd6e9]">
-                  {PROFILE_CONFIG.displayName}
+                  {PROFILE_CONFIG.displayName} • Your Lucky Charm ✨
                 </p>
                 <p className="text-[11px] tracking-[0.18em] text-[#cbb6c2] uppercase">
                   {PROFILE_CONFIG.agencyShortName} • THAILAND
@@ -287,6 +381,18 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
             </div>
           </motion.a>
         </motion.div>
+      </div>
+
+      {/* Sleek Kinetic Marquee Ticker */}
+      <div className="mt-10 overflow-hidden rounded-full border border-[#ffb6d9]/16 bg-[#130e1a]/80 py-2.5 backdrop-blur-md">
+        <div className="dolly-marquee-track gap-8 pr-8 text-xs font-semibold tracking-wide text-[#ffd6e9]">
+          {[...marqueeItems, ...marqueeItems].map((item, idx) => (
+            <span key={`${item}-${idx}`} className="inline-flex items-center gap-8 whitespace-nowrap">
+              <span>{item}</span>
+              <span className="text-[#ff4d94]">•</span>
+            </span>
+          ))}
+        </div>
       </div>
     </section>
   );

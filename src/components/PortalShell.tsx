@@ -29,6 +29,7 @@ import {
 } from "@/lib/pwa";
 import type { LiveStatusResponse } from "@/lib/tiktok-live";
 import { AmbientBackdrop } from "./AmbientBackdrop";
+import { DollyMusicPlayer } from "./DollyMusicPlayer";
 import { FirstVisitGate } from "./FirstVisitGate";
 import { FloatingHeader } from "./FloatingHeader";
 import { Footer } from "./Footer";
@@ -536,6 +537,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
 
         <main>{children}</main>
+        <DollyMusicPlayer hidden={hideBottomChrome} />
         {!hideBottomChrome && <Footer />}
         {!hideBottomChrome && <MobileAppTabBar isLive={liveStatus.isLive} />}
       </div>

@@ -24,9 +24,14 @@ export async function GET(
       [];
 
     if (preferThumb) {
-      candidates.push({
-        url: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1000`,
-      });
+      candidates.push(
+        {
+          url: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1600`,
+        },
+        {
+          url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1600`,
+        }
+      );
     }
 
     if (hasServiceAccount) {
@@ -45,10 +50,10 @@ export async function GET(
 
     candidates.push(
       {
-        url: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1200`,
+        url: `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1600`,
       },
       {
-        url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1400`,
+        url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w1600`,
       }
     );
 
@@ -58,8 +63,14 @@ export async function GET(
         next: { revalidate: 3600 },
       });
 
-      const contentType = upstream.headers.get("content-type") ?? "";
-      if (upstream.ok && contentType.startsWith("image/")) {
+      const contentType = (upstream.headers.get("content-type") ?? "").toLowerCase();
+      // Never send raw Apple HEIC/HEIF to browsers (Chrome/Android/Windows cannot decode it!)
+      const isBrowserSafeImage =
+        contentType.startsWith("image/") &&
+        !contentType.includes("heic") &&
+        !contentType.includes("heif");
+
+      if (upstream.ok && isBrowserSafeImage) {
         const buffer = await upstream.arrayBuffer();
         return new NextResponse(buffer, {
           status: 200,

@@ -53,6 +53,10 @@ function subscribeStorage(callback: () => void) {
 
 function getSavedLangSnapshot(): SupportedLang | null {
   try {
+    const queryLangRaw = new URLSearchParams(window.location.search).get("lang");
+    const queryLang = queryLangRaw === "zh" ? "zh-CN" : queryLangRaw;
+    if (isSupportedLang(queryLang)) return queryLang;
+
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const saved = raw === "zh" ? "zh-CN" : raw;
     return isSupportedLang(saved) ? saved : null;
@@ -99,6 +103,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const setLanguage = useCallback((nextLang: SupportedLang) => {
     try {
       window.localStorage.setItem(STORAGE_KEY, nextLang);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("lang")) {
+        url.searchParams.delete("lang");
+        window.history.replaceState({}, "", url.toString());
+      }
     } catch {
       // Ignore storage quota / private mode restrictions
     }

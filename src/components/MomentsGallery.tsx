@@ -54,6 +54,7 @@ export function MomentsGallery({
   );
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [loadedThumbs, setLoadedThumbs] = useState<Record<string, boolean>>({});
 
   const syncLatestDriveMoments = useCallback(async () => {
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim() ?? "";
@@ -420,17 +421,39 @@ export function MomentsGallery({
                   onClick={() => setActiveIndex(idx)}
                   className="relative block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d94]"
                 >
+                  {!loadedThumbs[item.id] && (
+                    <div
+                      aria-hidden="true"
+                      className="dolly-skeleton absolute inset-0"
+                    />
+                  )}
                   <Image
                     src={resolvedSrc}
                     alt={item.alt}
                     fill
                     unoptimized={resolvedSrc.startsWith("/api/")}
                     sizes="(max-width: 768px) 48vw, (max-width: 1200px) 42vw, 560px"
-                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.045]"
+                    className={`object-cover transition-all duration-700 ease-out group-hover:scale-[1.045] ${
+                      loadedThumbs[item.id] ? "opacity-100" : "opacity-0"
+                    }`}
                     style={{ objectPosition: item.focalPoint }}
+                    onLoad={() => {
+                      if (!loadedThumbs[item.id]) {
+                        setLoadedThumbs((prev) => ({
+                          ...prev,
+                          [item.id]: true,
+                        }));
+                      }
+                    }}
                     onError={() => {
                       if (!failedThumbs[item.id]) {
                         setFailedThumbs((prev) => ({
+                          ...prev,
+                          [item.id]: true,
+                        }));
+                      }
+                      if (!loadedThumbs[item.id]) {
+                        setLoadedThumbs((prev) => ({
                           ...prev,
                           [item.id]: true,
                         }));
