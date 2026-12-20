@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink, Loader2, Pin, Plus, Trash2, Video } from "lucide-react";
-import type { TikTokWeeklyFeedDoc } from "@/lib/tiktok-feed";
+import type { TikTokWeeklyFeedDoc } from "@/lib/tiktok-feed-types";
 
 interface VjTikTokWeeklyManagerProps {
   adminPin: string;

@@ -17,7 +17,7 @@ import {
   DEFAULT_TIKTOK_FEED,
   type TikTokFeedItem,
   type TikTokWeeklyFeedDoc,
-} from "@/lib/tiktok-feed";
+} from "@/lib/tiktok-feed-types";
 
 const DOLLY_DIRECT_TIKTOK_URL =
   "https://www.tiktok.com/@naomimouymumu?_r=1&_t=ZS-9CNbhwWcdVJ";
