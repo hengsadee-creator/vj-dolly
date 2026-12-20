@@ -82,7 +82,7 @@ export function FirstVisitGate({
     (showFirstVisitGate || !onboardingCompleted);
   const isVisible = externalOpen || isFirstVisitOpen;
 
-  const selectedLang = pickedLang ?? (externalOpen ? lang : recommendedLang);
+  const selectedLang = pickedLang ?? lang;
   const previewDict = DICTIONARIES[selectedLang];
   const previewOnboarding = ONBOARDING_COPY[selectedLang];
   const previewUi = getPortalUiCopy(selectedLang);

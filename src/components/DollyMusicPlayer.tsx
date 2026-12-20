@@ -274,7 +274,7 @@ export function DollyMusicPlayer({ hidden }: { hidden: boolean }) {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 14, scale: 0.94 }}
                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className="glass-dolly w-[312px] overflow-hidden rounded-[28px] border border-[#ff4d94]/45 bg-[#120d19]/95 p-4 shadow-[0_24px_65px_-12px_rgba(255,46,136,0.62)] sm:w-[336px]"
+                className="w-[312px] overflow-hidden rounded-[28px] border border-[#ff4d94]/50 bg-[#120d19]/96 p-4 shadow-[0_24px_65px_-12px_rgba(255,46,136,0.68),inset_0_1px_0_rgba(255,214,233,0.16)] backdrop-blur-2xl sm:w-[336px]"
               >
                 {/* Header */}
                 <div className="flex items-center justify-between gap-2">
