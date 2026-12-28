@@ -384,8 +384,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           !inAppOverlayOpen && (
             <div
               id="in-app-browser-top-banner"
-              className="fixed inset-x-3 z-30 flex justify-center sm:px-6"
-              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.25rem)" }}
+              className="banner-safe-top fixed inset-x-3 z-30 flex justify-center sm:px-6"
             >
               <div className="flex w-full max-w-3xl items-center justify-between gap-2.5 rounded-full border border-[#e85d8a]/45 bg-[#14101a]/96 px-3.5 py-2 text-xs text-[#f7dce6] shadow-xl backdrop-blur-xl">
                 <span className="flex min-w-0 items-center gap-2">
@@ -432,8 +431,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, y: -16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -16 }}
-              className="fixed inset-x-3 z-30 flex justify-center sm:px-6"
-              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.25rem)" }}
+              className="banner-safe-top fixed inset-x-3 z-30 flex justify-center sm:px-6"
             >
               <a
                 href={
