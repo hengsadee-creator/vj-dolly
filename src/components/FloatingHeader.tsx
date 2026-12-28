@@ -62,31 +62,38 @@ export function FloatingHeader({
   ];
 
   return (
-    <header className="fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:top-5 sm:px-6">
+    <header
+      className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#09080c]/92 backdrop-blur-2xl lg:top-4 lg:border-b-0 lg:bg-transparent lg:px-6 lg:backdrop-blur-none"
+      style={{
+        paddingTop: "max(0.5rem, env(safe-area-inset-top, 0px))",
+        paddingLeft: "max(0.75rem, env(safe-area-inset-left, 0px))",
+        paddingRight: "max(0.75rem, env(safe-area-inset-right, 0px))",
+      }}
+    >
       <nav
         aria-label="Primary Navigation"
-        className="glass-dolly-pill flex w-full max-w-5xl items-center justify-between gap-2 rounded-full px-2.5 py-2 sm:px-3.5"
+        className="mx-auto flex w-full max-w-5xl items-center justify-between gap-2 pb-2 lg:rounded-full lg:border lg:border-white/12 lg:bg-[#110f15]/90 lg:px-3.5 lg:py-2 lg:shadow-[0_16px_40px_-18px_rgba(0,0,0,0.88)] lg:backdrop-blur-2xl"
       >
-        {/* Left: Mini Idol Identity */}
+        {/* Left: Cute Dolly Profile Identity */}
         <Link
           href="/"
-          className="group flex items-center gap-2 rounded-full pr-1 transition-opacity hover:opacity-90"
+          className="group flex shrink-0 items-center gap-2.5 rounded-full pr-1 transition-opacity hover:opacity-90"
         >
-          <div className="relative h-8 w-8 overflow-hidden rounded-full border border-[#ffb6d9]/45">
+          <div className="relative h-9 w-9 overflow-hidden rounded-full border-2 border-[#f3c4d5]/65 shadow-[0_0_16px_-4px_rgba(232,93,138,0.55)]">
             <Image
               src={PROFILE_CONFIG.heroAssets.avatar}
               alt={PROFILE_CONFIG.stageName}
               fill
-              sizes="32px"
-              className="object-cover object-top"
+              sizes="36px"
+              className="object-cover"
             />
           </div>
-          <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.12em] text-[#fff5f9]">
+          <span className="font-[family-name:var(--font-display)] text-sm font-bold tracking-[0.12em] text-[#faf6f8]">
             DOLLY
           </span>
         </Link>
 
-        {/* Center: Clean 4-Pillar Navigation Links (Desktop/Tablet) */}
+        {/* Center: Clean 4-Pillar Navigation Links (Desktop) */}
         <div className="hidden items-center gap-0.5 lg:flex">
           {navItems.map((item) => {
             const isActive =
@@ -100,31 +107,31 @@ export function FloatingHeader({
                 href={item.href}
                 className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
                   isActive
-                    ? "bg-[#ff4d94]/24 font-semibold text-[#fff5f9]"
-                    : "text-[#d4c2cc] hover:bg-[#ff4d94]/12 hover:text-[#fff5f9]"
+                    ? "bg-[#e85d8a]/22 font-semibold text-[#faf6f8]"
+                    : "text-[#cfc4ca] hover:bg-white/[0.06] hover:text-white"
                 }`}
               >
-                {item.isCall && <Video className="h-3.5 w-3.5 text-[#ff4d94]" />}
+                {item.isCall && <Video className="h-3.5 w-3.5 text-[#e85d8a]" />}
                 {item.hasLiveDot && (
-                  <BellRing className="h-3 w-3 text-[#ff4d94]" />
+                  <BellRing className="h-3 w-3 text-[#d9a679]" />
                 )}
                 <span>{item.label}</span>
                 {item.hasLiveDot && isLive && (
-                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#ff4d94]" />
+                  <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#e85d8a]" />
                 )}
               </Link>
             );
           })}
         </div>
 
-        {/* Right: Guest Profile Pill + App/Alerts Settings + 13-Language Switcher */}
-        <div className="flex items-center gap-1.5">
+        {/* Right: Cute Fan Profile Pill + Settings + 13-Language Switcher */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <Link
             id="header-profile-link"
             href="/profile"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#ff4d94]/40 bg-[#ff4d94]/16 px-2.5 py-1 text-[11px] font-semibold text-[#ffd6e9] transition-all hover:bg-[#ff4d94] hover:text-white sm:px-3 sm:text-xs"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#f3c4d5]/30 bg-[#e85d8a]/16 px-2.5 py-1 text-[11px] font-semibold text-[#f7dce6] transition-all hover:bg-[#e85d8a] hover:text-white sm:px-3 sm:text-xs"
           >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ff4d94]/35 text-[9px] font-bold text-white">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#e85d8a]/35 text-[9px] font-bold text-white">
               {user?.picture ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -136,7 +143,7 @@ export function FloatingHeader({
                 <UserRound className="h-3 w-3" />
               )}
             </span>
-            <span className="max-w-[70px] truncate">
+            <span className="max-w-[64px] truncate sm:max-w-[80px]">
               {user?.name && user.name !== "Dolly's Fan"
                 ? user.name.split(" ")[0]
                 : ui.navProfile}
@@ -149,7 +156,7 @@ export function FloatingHeader({
             onClick={() => onOpenSettings(3)}
             aria-label={dict.nav.settings}
             title={dict.nav.settings}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#ffb6d9]/20 bg-[#15111e] text-[#ffd6e9] transition-colors hover:border-[#ff4d94] hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-[#e7dde2] transition-colors hover:border-white/28 hover:text-white"
           >
             <Settings2 className="h-3.5 w-3.5" />
           </button>
@@ -161,15 +168,15 @@ export function FloatingHeader({
               aria-expanded={open}
               aria-haspopup="listbox"
               onClick={() => setOpen((prev) => !prev)}
-              className="flex items-center gap-1 rounded-full border border-[#ffb6d9]/20 bg-[#ff4d94]/10 px-2.5 py-1.5 text-xs font-medium text-[#fff5f9] transition-all hover:border-[#ff4d94]/50 hover:bg-[#ff4d94]/18"
+              className="flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#faf6f8] transition-all hover:border-white/28"
             >
-              <Globe className="h-3.5 w-3.5 text-[#ffb6d9]" />
+              <Globe className="h-3.5 w-3.5 text-[#d9a679]" />
               <span aria-hidden="true">{currentOption.flag}</span>
               <span className="hidden uppercase tracking-wider sm:inline">
                 {lang}
               </span>
               <ChevronDown
-                className={`h-3 w-3 text-[#ffb6d9]/80 transition-transform duration-200 ${
+                className={`h-3 w-3 text-[#c7bcc2] transition-transform duration-200 ${
                   open ? "rotate-180" : ""
                 }`}
               />
@@ -184,7 +191,7 @@ export function FloatingHeader({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.96 }}
                   transition={{ duration: 0.18 }}
-                  className="glass-dolly-pill absolute right-0 mt-2.5 max-h-80 w-56 overflow-y-auto rounded-2xl p-1.5 shadow-2xl"
+                  className="absolute right-0 mt-2.5 max-h-80 w-56 overflow-y-auto rounded-2xl border border-white/14 bg-[#110f15]/98 p-1.5 shadow-2xl backdrop-blur-2xl"
                 >
                   {LANGUAGE_OPTIONS.map((option) => {
                     const active = option.code === lang;
@@ -201,8 +208,8 @@ export function FloatingHeader({
                         }}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors ${
                           active
-                            ? "bg-[#ff4d94]/22 font-semibold text-[#fff5f9]"
-                            : "text-[#d5c3cd] hover:bg-[#ff4d94]/10 hover:text-[#fff5f9]"
+                            ? "bg-[#e85d8a]/22 font-semibold text-[#faf6f8]"
+                            : "text-[#cfc4ca] hover:bg-white/[0.06] hover:text-white"
                         }`}
                       >
                         <span className="flex items-center gap-2.5">
@@ -212,7 +219,7 @@ export function FloatingHeader({
                           <span>{option.nativeName}</span>
                         </span>
                         {active && (
-                          <Check className="h-3.5 w-3.5 text-[#ff4d94]" />
+                          <Check className="h-3.5 w-3.5 text-[#e85d8a]" />
                         )}
                       </button>
                     );

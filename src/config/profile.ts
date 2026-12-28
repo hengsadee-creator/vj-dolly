@@ -70,10 +70,10 @@ export const PROFILE_CONFIG = {
   // "auto" | "live_dolly" | "live_room" | "offline"
   liveStatusOverride: "auto" as "auto" | "live_dolly" | "live_room" | "offline",
   heroAssets: {
-    primaryPortrait: withBasePath("/moments/dolly-05.jpg"),
+    primaryPortrait: withBasePath("/moments/dolly-cute-portrait.jpg"),
     stagePortrait: withBasePath("/moments/dolly-02.jpg"),
     editorialPortrait: withBasePath("/moments/dolly-03.jpg"),
-    avatar: withBasePath("/moments/dolly-05.jpg"),
+    avatar: withBasePath("/moments/dolly-cute-avatar.jpg"),
   },
   personalLinks: [
     {

@@ -598,8 +598,11 @@ export function VjStudioAppView() {
   // 2. Main Standalone Mobile-First VJ Studio Workspace
   return (
     <div
-      className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col px-4 pt-4"
-      style={{ paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
+      className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col px-4"
+      style={{
+        paddingTop: "max(0.9rem, env(safe-area-inset-top, 0px))",
+        paddingBottom: "calc(5.5rem + env(safe-area-inset-bottom, 0px))",
+      }}
     >
       {/* Top Studio Header */}
       <header className="flex items-center justify-between gap-2 pb-4">

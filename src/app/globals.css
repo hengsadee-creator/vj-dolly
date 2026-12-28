@@ -42,6 +42,10 @@ html {
   scroll-behavior: smooth;
   background-color: var(--canvas-obsidian);
   color: var(--dolly-cream);
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  max-width: 100%;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -51,8 +55,11 @@ body {
     linear-gradient(180deg, #09080c 0%, #0d0b11 50%, #0a090d 100%);
   color: var(--dolly-cream);
   font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  max-width: 100%;
   min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
 }
 
 ::selection {
@@ -217,6 +224,49 @@ body {
 @supports (padding: max(0px)) {
   .safe-bottom-pad {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* iPhone Dynamic Island / Notch & Home Indicator Safe-Area Utilities */
+.page-safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 5.25rem);
+}
+
+.hero-safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 5.25rem);
+}
+
+.main-safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6rem);
+}
+
+.music-player-safe-pos {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 4.85rem);
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+}
+
+.live-pill-safe-pos {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 4.85rem);
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 1024px) {
+  .page-safe-top {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 7.25rem);
+  }
+  .hero-safe-top {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 7.5rem);
+  }
+  .main-safe-bottom {
+    padding-bottom: 0;
+  }
+  .music-player-safe-pos {
+    bottom: 1.5rem;
+    left: 1.5rem;
+  }
+  .live-pill-safe-pos {
+    bottom: 1.5rem;
+    right: 1.5rem;
   }
 }
 

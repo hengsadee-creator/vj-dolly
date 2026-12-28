@@ -193,7 +193,7 @@ export function PromoMediaKitView() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-28 pb-14 sm:px-6 sm:pt-36">
+    <div className="page-safe-top mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6">
       <div className="mb-10">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.26em] text-[#ff4d94] uppercase">
           <Megaphone className="h-3.5 w-3.5" />

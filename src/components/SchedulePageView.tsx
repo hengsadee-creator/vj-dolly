@@ -62,7 +62,7 @@ export function SchedulePageView() {
   }, [locale]);
 
   return (
-    <div className="pt-20 pb-8 sm:pt-28">
+    <div className="page-safe-top pb-8">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-[11px] font-semibold tracking-[0.26em] text-[#ff4d94] uppercase">
           {dict.clock.regularScheduleTitle}

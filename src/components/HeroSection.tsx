@@ -80,7 +80,7 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
   return (
     <section
       id="top"
-      className="relative mx-auto w-full max-w-6xl px-4 pt-26 pb-6 sm:px-6 sm:pt-34"
+      className="hero-safe-top relative mx-auto w-full max-w-6xl px-4 pb-6 sm:px-6"
     >
       <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
         {/* Left Editorial Column — Calm, High-Fashion Hierarchy */}
@@ -255,7 +255,7 @@ export function HeroSection({ liveStatus }: HeroSectionProps) {
               priority
               sizes="(max-width: 1024px) 92vw, 460px"
               className="object-cover"
-              style={{ objectPosition: "50% 22%" }}
+              style={{ objectPosition: "50% 35%" }}
             />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#09080c]/92 via-[#09080c]/30 to-transparent" />
 

@@ -16,7 +16,7 @@ export function LinksPageView() {
       ? window.location.origin +
         (process.env.NEXT_PUBLIC_BASE_PATH ?? "") +
         "/"
-      : "https://hengsadee-creator.github.io/vj-dolly/";
+      : "https://vj-dolly.vercel.app/";
 
   const handleCopy = async () => {
     try {
@@ -45,7 +45,7 @@ export function LinksPageView() {
   };
 
   return (
-    <div className="pt-12 pb-8 sm:pt-16">
+    <div className="page-safe-top pb-8">
       <DualLinksHub liveStatus={liveStatus} />
 
       {/* Shareable Portal Card (helps fans discover Dolly outside TikTok!) */}

@@ -277,7 +277,7 @@ export function DollyMusicPlayer({ hidden }: { hidden: boolean }) {
       {!hidden && (
         <div
           id="dolly-music-player-root"
-          className="fixed bottom-22 left-3 z-40 max-w-[calc(100vw-1.5rem)] md:bottom-6 md:left-6"
+          className="music-player-safe-pos fixed z-40 max-w-[calc(100vw-1.5rem)]"
         >
           <AnimatePresence mode="wait">
             {isExpanded ? (

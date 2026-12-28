@@ -33,7 +33,7 @@ export function AboutPageView() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-28 pb-8 sm:px-6 sm:pt-36">
+    <div className="page-safe-top mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6">
       {/* Editorial Artist Header */}
       <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
         <motion.div

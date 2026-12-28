@@ -384,11 +384,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           !inAppOverlayOpen && (
             <div
               id="in-app-browser-top-banner"
-              className="fixed inset-x-3 top-18 z-30 flex justify-center sm:top-21 sm:px-6"
+              className="fixed inset-x-3 z-30 flex justify-center sm:px-6"
+              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.25rem)" }}
             >
-              <div className="flex w-full max-w-3xl items-center justify-between gap-2.5 rounded-full border border-[#ff4d94]/50 bg-[#181022]/95 px-3.5 py-2 text-xs text-[#ffe2f0] shadow-[0_12px_32px_-8px_rgba(255,46,136,0.55)] backdrop-blur-xl">
+              <div className="flex w-full max-w-3xl items-center justify-between gap-2.5 rounded-full border border-[#e85d8a]/45 bg-[#14101a]/96 px-3.5 py-2 text-xs text-[#f7dce6] shadow-xl backdrop-blur-xl">
                 <span className="flex min-w-0 items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#ff4d94]" />
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#e85d8a]" />
                   <span className="truncate font-medium">
                     {inAppCopy.bannerText}
                   </span>
@@ -397,7 +398,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   {inApp.isAndroid ? (
                     <a
                       href={inApp.chromeIntentUrl}
-                      className="rounded-full bg-[#ff4d94] px-3 py-1 text-[11px] font-bold text-white"
+                      className="rounded-full bg-[#e85d8a] px-3 py-1 text-[11px] font-bold text-white"
                     >
                       {inAppCopy.openInChromeBtn}
                     </a>
@@ -405,7 +406,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={() => setInAppOverlayOpen(true)}
-                      className="rounded-full bg-[#ff4d94] px-3 py-1 text-[11px] font-bold text-white"
+                      className="rounded-full bg-[#e85d8a] px-3 py-1 text-[11px] font-bold text-white"
                     >
                       {inAppCopy.bannerCta}
                     </button>
@@ -431,7 +432,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, y: -16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -16 }}
-              className="fixed inset-x-3 top-18 z-30 flex justify-center sm:top-21 sm:px-6"
+              className="fixed inset-x-3 z-30 flex justify-center sm:px-6"
+              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.25rem)" }}
             >
               <a
                 href={
@@ -441,7 +443,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 }
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-dolly-primary flex w-full max-w-3xl items-center justify-between gap-3 rounded-full px-4 py-2.5 text-xs font-bold shadow-[0_14px_38px_-8px_rgba(255,46,136,0.85)] sm:px-5 sm:text-sm"
+                className="btn-dolly-primary flex w-full max-w-3xl items-center justify-between gap-3 rounded-full px-4 py-2.5 text-xs font-bold shadow-[0_14px_38px_-8px_rgba(232,93,138,0.75)] sm:px-5 sm:text-sm"
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -471,23 +473,24 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, y: -24, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -18, scale: 0.96 }}
-              className="fixed inset-x-3 top-20 z-50 mx-auto max-w-md sm:inset-x-auto sm:right-6 sm:top-24"
+              className="fixed inset-x-3 z-50 mx-auto max-w-md sm:inset-x-auto sm:right-6"
+              style={{ top: "calc(env(safe-area-inset-top, 0px) + 4.75rem)" }}
             >
-              <div className="glass-dolly relative flex items-start gap-3.5 rounded-[24px] border-[#ff4d94]/70 p-4 shadow-[0_24px_60px_-14px_rgba(255,46,136,0.68)]">
+              <div className="glass-dolly relative flex items-start gap-3.5 rounded-[24px] border-[#e85d8a]/50 p-4 shadow-2xl">
                 <a
                   href={liveToast.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex min-w-0 flex-1 items-start gap-3.5"
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ff2e88] text-white shadow-[0_0_24px_rgba(255,46,136,0.8)]">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#e85d8a] text-white">
                     <Radio className="h-5 w-5 animate-pulse" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-[#fff5f9]">
+                    <p className="text-sm font-bold text-[#faf6f8]">
                       {liveToast.title}
                     </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[#dfc8d4]">
+                    <p className="mt-0.5 text-xs leading-relaxed text-[#cfc4ca]">
                       {liveToast.body}
                     </p>
                     <span className="btn-dolly-primary mt-2.5 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold">
@@ -500,7 +503,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   aria-label="Dismiss notification"
                   onClick={() => setLiveToast(null)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ffb6d9]/20 text-[#d5c1cc] hover:text-white"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/15 text-[#cfc4ca] hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -524,7 +527,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, scale: 0.85, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.85, y: 16 }}
-              className="btn-dolly-primary fixed right-4 bottom-22 z-40 inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-extrabold shadow-[0_14px_38px_-6px_rgba(255,46,136,0.9)] md:right-6 md:bottom-6"
+              className="btn-dolly-primary live-pill-safe-pos fixed z-40 inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-extrabold shadow-xl"
             >
               <span className="relative flex h-2.5 w-2.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white" />
@@ -536,9 +539,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           )}
         </AnimatePresence>
 
-        <main>{children}</main>
+        <div className={hideBottomChrome ? "" : "main-safe-bottom"}>
+          <main>{children}</main>
+          {!hideBottomChrome && <Footer />}
+        </div>
         <DollyMusicPlayer hidden={hideBottomChrome} />
-        {!hideBottomChrome && <Footer />}
         {!hideBottomChrome && <MobileAppTabBar isLive={liveStatus.isLive} />}
       </div>
     </PortalContext.Provider>

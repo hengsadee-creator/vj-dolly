@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default async function MomentsPage() {
   const initialMoments = await fetchDriveMoments();
   return (
-    <div className="pt-24 pb-8 sm:pt-32">
+    <div className="page-safe-top pb-8">
       <MomentsGallery initialMoments={initialMoments} compactTop />
     </div>
   );

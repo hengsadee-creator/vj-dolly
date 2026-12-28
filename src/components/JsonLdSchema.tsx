@@ -28,7 +28,7 @@ export function JsonLdSchema() {
         nationality: "Thai",
         knowsLanguage: SUPPORTED_LANG_CODES,
         url: siteUrl,
-        image: `${siteUrl}/moments/dolly-05.jpg`,
+        image: `${siteUrl}/moments/dolly-cute-portrait.jpg`,
         memberOf: {
           "@type": "Organization",
           name: "TOP-1919 / top 191",
