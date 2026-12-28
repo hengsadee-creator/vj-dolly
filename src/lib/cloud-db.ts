@@ -108,10 +108,20 @@ function getLocalFilePath(docKey: string): string {
   return path.join("/tmp", `vj-dolly-db-${safeName}.enc`);
 }
 
+function isPgCode(err: unknown, code: string): boolean {
+  return Boolean(err && typeof err === "object" && (err as { code?: string }).code === code);
+}
+
+function isReadOnlyError(err: unknown): boolean {
+  if (isPgCode(err, "25006")) return true;
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /read-only transaction|cannot execute .* in a read-only/i.test(msg);
+}
+
 /**
- * Reads an AES-256-GCM encrypted JSON document from Supabase PostgreSQL
- * (shared globally across all Vercel Serverless functions with unlimited reads/writes)
- * with /tmp local fallback for offline development.
+ * Reads an AES-256-GCM encrypted JSON document from PostgreSQL
+ * (without running DDL so reads succeed 100% even if DB is temporarily read-only)
+ * with /tmp local fallback.
  */
 export async function readCloudDoc<T>(
   docKey: string,
@@ -120,18 +130,19 @@ export async function readCloudDoc<T>(
   const pool = getPgPool();
   if (pool) {
     try {
-      await ensureTable(pool);
       const res = await pool.query<{ payload: string }>(
         "SELECT payload FROM vj_dolly_cloud_docs WHERE doc_key = $1",
         [docKey]
       );
       const raw = res.rows[0]?.payload;
-      if (!raw) return fallback;
-      const decoded = decryptJson<T>(raw);
-      return decoded ?? fallback;
+      if (raw) {
+        const decoded = decryptJson<T>(raw);
+        if (decoded !== null) return decoded;
+      }
     } catch (err) {
-      console.warn(`[cloud-db] Postgres read failed for ${docKey}:`, err);
-      return fallback;
+      if (!isPgCode(err, "42P01")) {
+        console.warn(`[cloud-db] Postgres read failed for ${docKey}:`, err);
+      }
     }
   }
 
@@ -145,23 +156,42 @@ export async function readCloudDoc<T>(
 }
 
 /**
- * Writes an AES-256-GCM encrypted JSON document atomically into Supabase PostgreSQL.
+ * Writes an AES-256-GCM encrypted JSON document atomically into PostgreSQL,
+ * creating the table only if missing (42P01) and falling back cleanly to /tmp
+ * if PostgreSQL is temporarily read-only so user flows never 500-crash.
  */
 export async function writeCloudDoc<T>(docKey: string, data: T): Promise<void> {
   const payload = encryptJson(data);
-  const pool = getPgPool();
+  await fs.writeFile(getLocalFilePath(docKey), payload, "utf8").catch(() => {});
 
-  if (pool) {
-    await ensureTable(pool);
-    await pool.query(
-      `INSERT INTO vj_dolly_cloud_docs (doc_key, payload, updated_at)
+  const pool = getPgPool();
+  if (!pool) return;
+
+  const upsertSql = `INSERT INTO vj_dolly_cloud_docs (doc_key, payload, updated_at)
        VALUES ($1, $2, NOW())
        ON CONFLICT (doc_key)
-       DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
-      [docKey, payload]
-    );
-    return;
-  }
+       DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`;
 
-  await fs.writeFile(getLocalFilePath(docKey), payload, "utf8");
+  try {
+    await pool.query(upsertSql, [docKey, payload]);
+  } catch (err) {
+    if (isPgCode(err, "42P01")) {
+      try {
+        await ensureTable(pool);
+        await pool.query(upsertSql, [docKey, payload]);
+        return;
+      } catch (retryErr) {
+        if (isReadOnlyError(retryErr)) {
+          console.warn(`[cloud-db] Postgres read-only during table init for ${docKey}; served via /tmp fallback`);
+          return;
+        }
+        throw retryErr;
+      }
+    }
+    if (isReadOnlyError(err)) {
+      console.warn(`[cloud-db] Postgres read-only on write for ${docKey}; served via /tmp fallback`);
+      return;
+    }
+    throw err;
+  }
 }
